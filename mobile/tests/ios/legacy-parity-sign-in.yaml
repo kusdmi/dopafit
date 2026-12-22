@@ -1,0 +1,29 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4207/--/workout/programs'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|^DopaFit$'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Тренировки \(dev\)'
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: ${CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000

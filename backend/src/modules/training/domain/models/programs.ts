@@ -2,6 +2,7 @@
 import type { Id, Instant } from "./shared.js";
 
 export type ProgramKind = "strength" | "functional" | "cardio" | "plyometric" | "custom";
+export type SlotKind = "exercise" | "drop_set";
 export interface VariantDraft {
   id?: Id | null;
   exercise_id: Id | null;
@@ -11,6 +12,7 @@ export interface VariantDraft {
   variant_order: number;
 }
 export interface SlotDraft {
+  kind?: SlotKind;
   id?: Id | null;
   position: number;
   exercises: VariantDraft[];
@@ -38,6 +40,7 @@ export interface HistoryVariant extends Variant {
   program_owner_id: Id | null;
 }
 export interface ProgramSlot {
+  kind: SlotKind;
   id: Id;
   day_id: Id;
   position: number;

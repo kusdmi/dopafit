@@ -1,0 +1,27 @@
+appId: host.exp.Exponent
+---
+- runFlow: restart-offline-workout.yaml
+- runFlow:
+    when:
+      visible: 'Выйти'
+    commands:
+      - tapOn: 'Выйти'
+- tapOn: 'Тестовый аккаунт'
+- inputText: ${PILOT_CONTACT}
+- tapOn: 'Пароль'
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- tapOn: 'Войти'
+- extendedWaitUntil:
+    visible: 'В сети'
+    timeout: 25000
+- scrollUntilVisible:
+    element:
+      id: 'program-download-${PILOT_PROGRAM_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'program-download-${PILOT_PROGRAM_ID}'
+- scrollUntilVisible:
+    element:
+      text: 'Локальный допуск есть'
+    direction: UP
+- assertVisible: 'Локальный допуск есть'

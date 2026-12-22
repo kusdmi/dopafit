@@ -16,10 +16,16 @@ export class AuthSessions {
 
   async authenticate(token: string): Promise<Principal> {
     const payload = await this.core.security.decode(token, "access");
-    if (!payload || typeof payload.sub !== "string" || !this.core.isUuid(payload.sub))
+    const { sub, ver } = payload ?? {};
+    // Unversioned JWTs from before the rollout must refresh or sign in again.
+    if (typeof sub !== "string" || !this.core.isUuid(sub) || !Number.isSafeInteger(ver))
       throw new AppError("unauthorized", "Invalid credentials", { reason: "invalid_credentials" });
     return this.core.run(async (repo) => {
-      const user = await this.core.current(repo, payload.sub as string);
+      const user = await this.core.current(repo, sub);
+      if (user.auth_version !== ver)
+        throw new AppError("unauthorized", "Invalid credentials", {
+          reason: "invalid_credentials",
+        });
       return { id: user.id, role: user.role };
     });
   }
@@ -39,15 +45,45 @@ export class AuthSessions {
           reason: "invalid_credentials",
         });
       if (user.login_method === "two_factor") {
+        if (!data.challenge_token) {
+          const contact = normalizeContact(data.contact);
+          await this.core.guardSendLimits(repo, contact, "login", ip);
+          await this.core.issue(repo, contact, "login", user.id);
+          return {
+            two_factor_required: true as const,
+            challenge_token: await this.core.security.sign(
+              "two_factor",
+              {
+                sub: user.id,
+                purpose: "2fa_password_passed",
+                contact,
+                ver: user.auth_version,
+              },
+              this.core.config.twoFactorTokenTtlSeconds ?? 300,
+            ),
+            expires_in_seconds: this.core.ttl(),
+          };
+        }
         const payload = data.challenge_token
           ? await this.core.security.decode(data.challenge_token, "two_factor")
           : null;
-        if (payload?.sub !== user.id || payload?.purpose !== "2fa_code_passed")
+        if (
+          payload?.sub !== user.id ||
+          payload?.purpose !== "2fa_code_passed" ||
+          payload?.ver !== user.auth_version
+        )
           throw new AppError("unauthorized", "Invalid credentials", {
             reason: "invalid_credentials",
           });
       }
-      return this.core.response(repo, user);
+      // Password verification ran without a row lock. Don't mint a fresh session from
+      // that proof if the password changed while we were verifying it.
+      const current = await this.core.current(repo, user.id);
+      if (current.auth_version !== user.auth_version || current.login_method !== user.login_method)
+        throw new AppError("unauthorized", "Invalid credentials", {
+          reason: "invalid_credentials",
+        });
+      return this.core.response(repo, current);
     });
   }
   async loginRequestCode(
@@ -65,26 +101,39 @@ export class AuthSessions {
       return { expires_in_seconds: this.core.ttl() };
     });
   }
-  async loginVerifyCode(data: { contact: string; code: string }) {
+  async loginVerifyCode(data: { contact: string; code: string; challenge_token?: string | null }) {
     return this.core.run(async (repo) => {
       const contact = normalizeContact(data.contact);
-      const user = await repo.getByContact(contact);
+      const user = await repo.getByContact(contact, true);
       if (!user?.is_active || (user.password_hash && user.login_method === "password"))
         throw new AppError("not_found", "Verification code not found or expired", {
           reason: "verification_code_expired",
         });
+      if (data.challenge_token) {
+        const payload = await this.core.security.decode(data.challenge_token, "two_factor");
+        if (
+          user.login_method !== "two_factor" ||
+          payload?.sub !== user.id ||
+          payload?.purpose !== "2fa_password_passed" ||
+          payload?.contact !== contact ||
+          payload?.ver !== user.auth_version
+        )
+          throw new AppError("unauthorized", "Invalid credentials", {
+            reason: "invalid_credentials",
+          });
+      }
       await this.core.check(repo, "login", data.code, contact);
       if (contact === user.email) {
         user.email_verified = true;
         user.verification_deadline_at = null;
       } else if (contact === user.phone) user.phone_verified = true;
       await repo.saveUser(user);
-      if (user.login_method === "two_factor")
+      if (user.login_method === "two_factor" && !data.challenge_token)
         return {
           two_factor_required: true,
           challenge_token: await this.core.security.sign(
             "two_factor",
-            { sub: user.id, purpose: "2fa_code_passed" },
+            { sub: user.id, purpose: "2fa_code_passed", ver: user.auth_version },
             this.core.config.twoFactorTokenTtlSeconds ?? 300,
           ),
           auth: null,
@@ -99,13 +148,12 @@ export class AuthSessions {
   }
   async refresh(token: string): Promise<TokenPair> {
     return this.core.run(async (repo) => {
-      const record = await repo.validRefresh(this.core.security.hashToken(token), this.core.now());
-      if (!record)
-        throw new AppError("unauthorized", "Invalid refresh token", {
-          reason: "invalid_refresh_token",
-        });
-      const user = await repo.getUser(record.user_id);
-      if (!user?.is_active)
+      const hash = this.core.security.hashToken(token);
+      // Lock in the same order as password changes: account first, then refresh token.
+      // Re-read validity after acquiring the account lock, when any revocation is visible.
+      const user = await repo.lockRefreshOwner(hash, this.core.now());
+      const record = user?.is_active ? await repo.validRefresh(hash, this.core.now()) : null;
+      if (!user || !record)
         throw new AppError("unauthorized", "Invalid refresh token", {
           reason: "invalid_refresh_token",
         });

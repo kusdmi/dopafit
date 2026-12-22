@@ -15,10 +15,12 @@ export interface User {
   email: string | null;
   phone: string | null;
   password_hash: string | null;
+  auth_version: number;
   role: Principal["role"];
   referral_code: string;
   email_verified: boolean;
   phone_verified: boolean;
+  onboarding_completed: boolean;
   login_method: LoginMethod;
   verification_deadline_at: Date | null;
   personal_data_consent_at: Date | null;
@@ -70,9 +72,10 @@ export interface RefreshToken {
 }
 export interface AuthRepository {
   getUser(id: string, lock?: boolean): Promise<User | null>;
-  getByContact(contact: string): Promise<User | null>;
+  getByContact(contact: string, lock?: boolean): Promise<User | null>;
   insertUser(user: User): Promise<void>;
   saveUser(user: User): Promise<void>;
+  replacePassword(userId: string, passwordHash: string): Promise<void>;
   getProfile(userId: string): Promise<Profile | null>;
   saveProfile(userId: string, profile: Profile): Promise<void>;
   getSettings(userId: string): Promise<Settings | null>;
@@ -83,6 +86,7 @@ export interface AuthRepository {
     height: number,
     weight: number,
   ): Promise<void>;
+  markOnboardingCompleted(userId: string): Promise<void>;
   addCode(code: Code): Promise<void>;
   getCode(id: string): Promise<Code | null>;
   activeCode(purpose: Purpose, now: Date, contact?: string, userId?: string): Promise<Code | null>;
@@ -92,6 +96,7 @@ export interface AuthRepository {
   sendAttempts(contact: string, ip: string | null, since: Date): Promise<SendAttempt[]>;
   addSendAttempt(attempt: SendAttempt): Promise<void>;
   addRefresh(token: RefreshToken): Promise<void>;
+  lockRefreshOwner(hash: string, now: Date): Promise<User | null>;
   validRefresh(hash: string, now: Date): Promise<RefreshToken | null>;
   revokeRefresh(id: string, now: Date): Promise<void>;
   revokeSessions(userId: string, now: Date, keepHash?: string): Promise<void>;

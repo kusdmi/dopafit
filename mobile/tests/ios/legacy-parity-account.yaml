@@ -1,0 +1,28 @@
+appId: host.exp.Exponent
+---
+- runFlow: legacy-parity-sign-in.yaml
+- tapOn:
+    id: nav-account
+- scrollUntilVisible:
+    element: Личные данные
+    direction: DOWN
+- tapOn: Личные данные
+- scrollUntilVisible:
+    element: Подтверждён
+    direction: DOWN
+- tapOn:
+    id: nav-account
+- scrollUntilVisible:
+    element: Удаление аккаунта
+    direction: UP
+- tapOn: Удаление аккаунта
+- scrollUntilVisible:
+    element: '^Удалить аккаунт$'
+    direction: DOWN
+    centerElement: true
+- tapOn: '^Удалить аккаунт$'
+- assertVisible: Начать удаление
+- tapOn: '^Отмена$'
+- extendedWaitUntil:
+    notVisible: Начать удаление
+    timeout: 7000

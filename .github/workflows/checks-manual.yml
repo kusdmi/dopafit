@@ -7,10 +7,14 @@ on:
         description: Backend tests and build
         type: boolean
         default: true
-      frontend:
-        description: Frontend tests and build
+      mobile:
+        description: Expo browser integration and required CAPTCHA against the disposable API
         type: boolean
-        default: true
+        default: false
+      smoke:
+        description: Expo production image and HTTPS smoke with Chromium and WebKit (no deploy)
+        type: boolean
+        default: false
       image:
         description: Production Docker build (no publish or deploy)
         type: boolean
@@ -23,40 +27,15 @@ jobs:
   backend:
     if: inputs.backend
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: dopafit
-          POSTGRES_PASSWORD: dopafit
-          POSTGRES_DB: dopafit
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U dopafit"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DOPAFIT_DATABASE_URL: postgresql://dopafit:dopafit@localhost:5432/dopafit
-      DOPAFIT_TEST_DATABASE_URL: postgresql://dopafit:dopafit@localhost:5432/dopafit_test
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Test
-        run: pnpm --filter dopafit-backend test
-      - name: Build
-        run: pnpm --filter dopafit-backend build
+      - name: Lint, test and build the backend in Docker
+        run: make deps be-lint be-test be-build
 
-  frontend:
-    if: inputs.frontend
+  mobile:
+    if: inputs.mobile
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -66,13 +45,57 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Test
-        run: pnpm --filter dopafit-frontend test:run
-      - name: Build
-        run: pnpm --filter dopafit-frontend build
+      - name: Install Chromium
+        run: pnpm --filter dopafit-mobile exec playwright install --with-deps chromium
+      - name: Start the disposable API
+        run: |
+          make deps
+          make mobile-stack-up
+      - name: Browser suite
+        run: make mobile-test-web
+      - name: Verify that required CAPTCHA fails closed
+        env:
+          WORKOUT_TEST_REQUIRE_CAPTCHA: '1'
+        run: |
+          make mobile-stack-down
+          make mobile-stack-up
+          make mobile-test-web args='--grep "required SmartCaptcha"'
+      - name: Upload the report of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-test-results
+          path: mobile/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Stop the disposable API
+        if: always()
+        run: make mobile-stack-down
+
+  smoke:
+    if: inputs.smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install Expo test dependencies
+        run: pnpm install --frozen-lockfile --filter dopafit-mobile...
+      - name: Install Chromium and WebKit
+        run: pnpm --filter dopafit-mobile exec playwright install --with-deps chromium webkit
+      - name: Build the release image
+        run: make expo-cutover-build
+      - name: Serve it through Caddy/Hono over HTTPS
+        env:
+          CUTOVER_WEBKIT: '1'
+        run: make expo-cutover-smoke
 
   image:
-    if: inputs.image
+    if: inputs.image && !inputs.smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

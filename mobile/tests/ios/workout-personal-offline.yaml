@@ -1,0 +1,32 @@
+appId: host.exp.Exponent
+---
+# Kill/relaunch Expo Go with Metro running and the disposable API stopped.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 25000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- tapOn: Продолжить тренировку
+- assertVisible: 'Локально: 1 подх. · 8 повт. · 120 кг × повт.'
+- assertVisible: Пауза
+- assertVisible:
+    id: mvp-rest-time
+    text: '0:[0-5][0-9]|1:00'
+- tapOn: Сбросить таймер
+- assertVisible: Готов к старту
+- scrollUntilVisible:
+    element: Завершить тренировку
+    direction: DOWN
+- tapOn: Завершить тренировку
+- scrollUntilVisible:
+    element: Завершить с записанными подходами
+    direction: DOWN
+- tapOn: Завершить с записанными подходами
+- extendedWaitUntil:
+    visible: Ожидает отправки
+    timeout: 15000
+- assertVisible: '1 подх. · 8 повт. · 120 кг × повт.'
+- assertNotVisible: Данные при подтверждении

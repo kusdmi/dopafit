@@ -1,0 +1,114 @@
+appId: host.exp.Exponent
+---
+# Prepare with seed-critical-parity-ios.sh. Leaves the deleted program's active workout saved.
+- runFlow: critical-parity-restart.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: athlete-${PARITY_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-history
+- scrollUntilVisible:
+    element: Загрузить сводку сервера
+    direction: DOWN
+    centerElement: true
+- tapOn: Загрузить сводку сервера
+- scrollUntilVisible:
+    element: Текущая сводка сервера
+    direction: DOWN
+- assertVisible: 'Parity press · мин. 54 кг.*'
+- scrollUntilVisible:
+    element: Назначения
+    direction: UP
+- tapOn: Назначения
+- tapOn:
+    id: calendar-day-${PARITY_DATE}
+- scrollUntilVisible:
+    element:
+      id: client-event-${PARITY_EVENT}
+    direction: DOWN
+- assertVisible: Expo Coach ${PARITY_TAG}
+- assertVisible: С тренером
+- assertNotVisible: Перенести
+- tapOn: Закрыть
+- tapOn:
+    id: nav-programs
+- scrollUntilVisible:
+    element:
+      id: mvp-download-${PARITY_PROGRAM}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-download-${PARITY_PROGRAM}
+- extendedWaitUntil:
+    visible:
+      id: mvp-open-${PARITY_PROGRAM}
+    timeout: 15000
+- tapOn:
+    id: mvp-open-${PARITY_PROGRAM}
+- scrollUntilVisible:
+    element: Parity day · 1 упр.
+    direction: DOWN
+- tapOn: Parity day · 1 упр.
+- scrollUntilVisible:
+    element: Начать тренировку
+    direction: DOWN
+    centerElement: true
+- tapOn: Начать тренировку
+- scrollUntilVisible:
+    element:
+      id: mvp-reps-${PARITY_SLOT}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-reps-${PARITY_SLOT}
+- inputText: '8'
+- tapOn: Готово
+- tapOn:
+    id: mvp-weight-${PARITY_SLOT}
+- inputText: '31'
+- tapOn: Готово
+- tapOn:
+    id: mvp-record-${PARITY_SLOT}
+- scrollUntilVisible:
+    element: '1. 8 повт. × 31 кг'
+    direction: UP
+- scrollUntilVisible:
+    element: Программы
+    direction: UP
+- tapOn:
+    id: nav-programs
+- scrollUntilVisible:
+    element: Редактировать
+    direction: DOWN
+    centerElement: true
+- tapOn: Редактировать
+- scrollUntilVisible:
+    element: Удалить программу
+    direction: DOWN
+    centerElement: true
+- tapOn: Удалить программу
+- scrollUntilVisible:
+    element: Подтвердить удаление
+    direction: DOWN
+    centerElement: true
+- tapOn: Подтвердить удаление
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 15000
+- assertVisible: Продолжить тренировку
+- assertNotVisible:
+    id: mvp-program-${PARITY_PROGRAM}

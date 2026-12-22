@@ -1,0 +1,20 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4202/--/storage-diagnostics?action=pilot'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|Local storage diagnostics'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Local storage diagnostics \(dev\)'
+      - extendedWaitUntil:
+          visible: 'Read from local storage'
+          timeout: 15000
+      - tapOn: Run pilot checks
+- extendedWaitUntil:
+    visible: 'Pilot contract: .*/9 PASS'
+    timeout: 40000
+- assertVisible: 'Pilot contract: 9/9 PASS'

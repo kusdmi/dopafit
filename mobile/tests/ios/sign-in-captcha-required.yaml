@@ -1,0 +1,22 @@
+appId: host.exp.Exponent
+---
+# Requires the disposable API with WORKOUT_TEST_REQUIRE_CAPTCHA=1 and no saved selection.
+- runFlow: restart-workout-mvp.yaml
+- assertVisible: Вход по паролю
+- tapOn:
+    id: mvp-contact
+- inputText: captcha-test@dopafit.dev
+- pressKey: Enter
+- inputText: disposable-test-only
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Проверка «Я не робот» обязательна и недоступна здесь.*'
+    timeout: 15000
+- assertNotVisible: Мои программы
+- tapOn: Отмена
+- tapOn: Войти по коду
+- tapOn: Получить код
+- extendedWaitUntil:
+    visible: 'Проверка «Я не робот» обязательна и недоступна здесь.*'
+    timeout: 15000
+- assertNotVisible: Введите код

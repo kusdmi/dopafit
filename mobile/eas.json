@@ -1,0 +1,20 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "distribution": "internal",
+      "environment": "preview",
+      "autoIncrement": true,
+      "node": "24.22.1",
+      "pnpm": "10.17.1",
+      "env": {
+        "DOPAFIT_TEST_HARNESS": "0"
+      },
+      "android": {
+        "buildType": "apk"
+      }
+    }
+  }
+}

@@ -1,0 +1,1 @@
+ALTER TABLE "program_slots" ADD COLUMN "kind" varchar(12) DEFAULT 'exercise' NOT NULL;

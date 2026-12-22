@@ -128,6 +128,7 @@ export async function seedDemoUsers(
           referral_code: security.referralCode(),
           email_verified: true,
           phone_verified: true,
+          onboarding_completed: true,
           login_method: "password",
           personal_data_consent_at: new Date(),
         })

@@ -1,18 +1,19 @@
 .DS_Store
 node_modules/
 .pnpm-store/
-frontend/.pnpm-store/
 dist/
-frontend/.vite/
 .env
 .env.local
-# Vite per-environment local overrides (e.g. frontend/.env.development.local) — never committed
+# Per-environment local overrides — never committed
 .env.*.local
 coverage/
 
 # Local prod env (deploy stand)
 deploy/.env.prod
 deploy/.env
+
+# Private TLS material left by the retired client; keep it local.
+/frontend/*.pem
 
 # JetBrains
 .idea/

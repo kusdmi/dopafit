@@ -1,0 +1,98 @@
+appId: host.exp.Exponent
+---
+# Fresh SIGN_IN_TAG from scripts/seed-sign-in-test.sh. Use disposable password values only.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 25000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: password-${SIGN_IN_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-account
+- tapOn: Личные данные
+- scrollUntilVisible:
+    element: 'Код \+ пароль'
+    direction: DOWN
+- tapOn: 'Код \+ пароль'
+- scrollUntilVisible:
+    element: Получить код для смены способа входа
+    direction: DOWN
+- tapOn: Получить код для смены способа входа
+- scrollUntilVisible:
+    element:
+      id: security-code
+    direction: DOWN
+- tapOn:
+    id: security-code
+- inputText: '000000'
+# The iOS number pad has no return key; drag the scroll view to dismiss it.
+- swipe:
+    start: 50%, 55%
+    end: 50%, 25%
+    duration: 400
+- scrollUntilVisible:
+    element: Подтвердить способ входа
+    direction: DOWN
+    centerElement: true
+- tapOn: Подтвердить способ входа
+- scrollUntilVisible:
+    element: 'Сейчас: Пароль и код из email \(2FA\)'
+    direction: UP
+- scrollUntilVisible:
+    element: Изменить пароль
+    direction: DOWN
+- tapOn: Изменить пароль
+- scrollUntilVisible:
+    element:
+      id: security-current
+    direction: DOWN
+- tapOn:
+    id: security-current
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: security-new
+    direction: DOWN
+- tapOn:
+    id: security-new
+- inputText: ${NEXT_PASSWORD}
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: security-repeat
+    direction: DOWN
+- tapOn:
+    id: security-repeat
+- inputText: ${NEXT_PASSWORD}
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Сохранить новый пароль
+    direction: DOWN
+    centerElement: true
+- tapOn: Сохранить новый пароль
+- extendedWaitUntil:
+    visible: 'Пароль изменён.*'
+    timeout: 20000
+- tapOn:
+    id: mvp-contact
+- inputText: password-${SIGN_IN_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${NEXT_PASSWORD}
+- pressKey: Enter
+- runFlow: submit-sign-in-code.yaml
+- extendedWaitUntil:
+    visible: Личные данные
+    timeout: 20000

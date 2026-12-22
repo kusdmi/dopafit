@@ -1,0 +1,93 @@
+appId: host.exp.Exponent
+---
+# Supply REGISTER_ROLE=client|trainer and a fresh REGISTER_CONTACT on the disposable API without CAPTCHA.
+- runFlow: restart-workout-mvp.yaml
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn: Назад
+- tapOn: Регистрация
+- assertVisible: Создайте аккаунт
+- runFlow:
+    when:
+      true: ${REGISTER_ROLE == 'trainer'}
+    commands:
+      - tapOn: Тренер
+- tapOn:
+    id: account-name
+- inputText: Expo Native Account
+- tapOn:
+    id: account-email
+- inputText: ${REGISTER_CONTACT}
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: Подтвердите email
+    timeout: 15000
+- assertNotVisible: Мои программы
+- tapOn:
+    id: account-code
+- inputText: '999999'
+- extendedWaitUntil:
+    visible: Неверный код.
+    timeout: 15000
+- tapOn:
+    id: account-code
+- inputText: '000000'
+- extendedWaitUntil:
+    visible: Расскажите о себе
+    timeout: 15000
+- assertNotVisible: Мои программы
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Расскажите о себе
+    timeout: 25000
+- assertNotVisible: Вход по паролю
+- assertNotVisible: Мои программы
+- tapOn: Женский
+- tapOn:
+    id: onboarding-birth
+- inputText: '1990-01-31'
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: onboarding-height
+- waitForAnimationToEnd
+- inputText: '175'
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: onboarding-weight
+- waitForAnimationToEnd
+- inputText: '75'
+- pressKey: Enter
+- runFlow:
+    when:
+      true: ${REGISTER_ROLE == 'trainer'}
+    commands:
+      - waitForAnimationToEnd
+      - tapOn: Продолжить
+      - assertVisible: Клиенты в месяц
+      - scrollUntilVisible:
+          element:
+            id: onboarding-clients
+          direction: DOWN
+      - tapOn:
+          id: onboarding-clients
+      - waitForAnimationToEnd
+      - inputText: '17'
+      - pressKey: Enter
+- scrollUntilVisible:
+    element: Завершить
+    direction: DOWN
+- tapOn: Завершить
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 18000
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 20000
+- assertNotVisible: Расскажите о себе

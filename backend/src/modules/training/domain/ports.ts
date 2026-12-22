@@ -9,7 +9,7 @@ export interface ClientRepository {
   setStatus(id: M.Id, status: M.ClientCard["status"]): Promise<void>;
   closePeriod(id: M.Id, now: M.Instant): Promise<void>;
   findAccount(query: string): Promise<M.Account | null>;
-  account(id: M.Id): Promise<M.Account | null>;
+  account(id: M.Id, redactForTrainer?: M.Id): Promise<M.Account | null>;
   requests(user: M.Id): Promise<M.LinkRequest[]>;
   request(id: M.Id): Promise<M.LinkRequest | null>;
   pending(a: M.Id, b: M.Id): Promise<boolean>;
@@ -29,7 +29,7 @@ export interface ClientRepository {
   notify(user: M.Id, title: string, body: string, payload: Record<string, string>): Promise<M.Id>;
 }
 export interface CatalogRepository {
-  categories(user: M.Id): Promise<M.Category[]>;
+  categories(user: M.Id, favorites: boolean): Promise<M.Category[]>;
   list(
     user: M.Id,
     search: string | null,
@@ -75,7 +75,21 @@ export interface ProgramRepository {
   variant(id: M.Id): Promise<M.HistoryVariant | null>;
 }
 export interface WorkoutRepository {
+  getSet(id: M.Id): Promise<M.PerformedSet | null>;
+  updateSet(id: M.Id, patch: { weight: number; reps: number }): Promise<void>;
+  deleteSet(id: M.Id): Promise<void>;
+  exerciseHistory(
+    exercise: M.Id,
+    user: M.Id | null,
+    card: M.Id | null,
+  ): Promise<M.CatalogPerformedSet[]>;
   get(id: M.Id): Promise<M.Session | null>;
+  journal(
+    filter: M.WorkoutFilter,
+    limit: number,
+    before?: M.SessionCursor,
+    id?: M.Id,
+  ): Promise<M.SessionJournalRow[]>;
   nextSequence(user: M.Id | null, card: M.Id | null): Promise<number>;
   create(
     input: M.SessionDraft,
@@ -107,7 +121,7 @@ export interface MeasurementRepository {
     limit: number,
     offset: number,
   ): Promise<{ items: M.Measurement[]; total: number }>;
-  create(user: M.Id, input: M.MeasurementDraft): Promise<M.Id>;
+  create(user: M.Id | null, input: M.MeasurementDraft, creator?: M.Id, card?: M.Id): Promise<M.Id>;
   update(id: M.Id, input: M.MeasurementDraft): Promise<void>;
   remove(id: M.Id): Promise<void>;
   fields(user: M.Id): Promise<M.CustomField[]>;
@@ -128,12 +142,28 @@ export interface CalendarRepository {
   month(user: M.Id, year: number, month: number): Promise<M.Event[]>;
   get(id: M.Id): Promise<M.Event | null>;
   create(user: M.Id, input: M.EventDraft): Promise<M.Id>;
-  update(id: M.Id, input: M.EventChanges): Promise<void>;
+  update(
+    id: M.Id,
+    input: M.EventChanges,
+    expectedUpdatedAt?: string,
+    clearAssignments?: boolean,
+  ): Promise<boolean>;
+  assignCopy(booking: M.WorkoutBooking, card: M.Id, copy: M.Id): Promise<boolean>;
+  completeBooking(booking: M.WorkoutBooking, session: M.Id): Promise<boolean>;
   completeFromSession(session: M.Session, owner: M.Id): Promise<void>;
   bookings(user: M.Id, from: M.Day, to: M.Day): Promise<{ date: M.Day; type: M.Event["type"] }[]>;
 }
+export interface ReceivedWorkoutWindow {
+  rule: "active_subscription" | "free_compatible";
+  server_time: M.Instant;
+  expires_at: M.Instant;
+}
 export interface TrainingAccess {
   premium(user: string): Promise<boolean>;
+  receivedWorkoutWindow(
+    user: string,
+    program: { days: { slots: { kind: M.ProgramSlot["kind"]; exercises: unknown[] }[] }[] },
+  ): Promise<ReceivedWorkoutWindow | null>;
   workout(user: string, program: string, started: string, client: string | null): Promise<void>;
   program(
     user: string,

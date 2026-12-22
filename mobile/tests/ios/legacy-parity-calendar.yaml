@@ -1,0 +1,26 @@
+appId: host.exp.Exponent
+---
+- runFlow: legacy-parity-sign-in.yaml
+- tapOn: Назначения
+- tapOn:
+    id: calendar-day-${PARITY_DATE}
+- scrollUntilVisible:
+    element:
+      id: client-event-${PARITY_EVENT}
+    direction: DOWN
+- tapOn: Добавить тренировку
+- scrollUntilVisible:
+    element: Записать
+    direction: DOWN
+    centerElement: true
+- tapOn: Записать
+- tapOn:
+    text: '^Отменить$'
+    waitToSettleTimeoutMs: 700
+- extendedWaitUntil:
+    visible: Подтвердить отмену
+    timeout: 8000
+- tapOn:
+    text: Подтвердить отмену
+    waitToSettleTimeoutMs: 700
+- assertVisible: Отменено

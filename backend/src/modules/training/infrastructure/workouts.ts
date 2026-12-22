@@ -3,7 +3,7 @@ import type { WorkoutRepository } from "../domain/ports.js";
 import type * as M from "../domain/models/index.js";
 import { insert, one, rows, timestampPeriod, type Executor } from "./sql.js";
 
-const setSelect = sql`select s.*,s.weight::float8 weight,w.local_date,v.exercise_id,coalesce(e.name,v.custom_name,'') name from workout_sets s join workout_sessions w on w.id=s.session_id join program_slot_exercises v on v.id=s.variant_id left join exercises e on e.id=v.exercise_id`;
+const setSelect = sql`select s.*,s.weight::float8 weight,w.local_date,w.trainer_client_id session_trainer_client_id,v.exercise_id,coalesce(e.name,v.custom_name,'') name, (p.kind='drop_set' and v.variant_order=0) skips_rest_after from workout_sets s join workout_sessions w on w.id=s.session_id join program_slots p on p.id=s.slot_id join program_slot_exercises v on v.id=s.variant_id left join exercises e on e.id=v.exercise_id`;
 // A linked client's own sessions retain self_user_id. Trainer views combine
 // them with sessions the trainer recorded against the card; the period filter
 // below limits both sources to the active relationship.
@@ -22,8 +22,40 @@ function filter(f: M.WorkoutFilter) {
 }
 export class PgWorkoutRepository implements WorkoutRepository {
   constructor(private readonly db: Executor) {}
+  getSet(id: string) {
+    return one<M.PerformedSet>(this.db, sql`${setSelect} where s.id=${id}`);
+  }
+  updateSet(id: string, patch: { weight: number; reps: number }) {
+    return this.db
+      .execute(
+        sql`update workout_sets set weight=${patch.weight},reps=${patch.reps},
+      updated_at=greatest(clock_timestamp(), updated_at + interval '1 millisecond') where id=${id}`,
+      )
+      .then(() => undefined);
+  }
+  async deleteSet(id: string) {
+    await this.db.execute(sql`delete from workout_sets where id=${id}`);
+  }
+  exerciseHistory(exercise: string, user: string | null, card: string | null) {
+    return rows<M.CatalogPerformedSet>(
+      this.db,
+      sql`${setSelect} where ${filter({ self_user_id: user, trainer_client_id: card, exercise_id: exercise, in_periods: true })} order by s.performed_at,s.id`,
+    );
+  }
   get(id: string) {
     return one<M.Session>(this.db, sql`select * from workout_sessions where id=${id}`);
+  }
+  journal(scope: M.WorkoutFilter, limit: number, before?: M.SessionCursor, id?: string) {
+    return rows<M.SessionJournalRow>(
+      this.db,
+      sql`
+      select w.*,p.name program_name,d.name day_name from workout_sessions w
+      join programs p on p.id=w.program_id join program_days d on d.id=w.day_id
+      where ${filter(scope)} and w.finished_at is not null
+      ${id ? sql`and w.id=${id}` : sql``}
+      ${before ? sql`and (w.local_date,w.id)<(${before.local_date}::date,${before.id}::uuid)` : sql``}
+      order by w.local_date desc,w.id desc limit ${limit}`,
+    );
   }
   async nextSequence(user: string | null, card: string | null) {
     return (await one<{ seq: number }>(

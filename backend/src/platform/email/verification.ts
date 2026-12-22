@@ -87,6 +87,7 @@ const palette = {
     accentLine: "#A84700",
   },
   brand: "#FF7003",
+  logo: "#006FFD",
 };
 
 const font = "Manrope, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
@@ -116,9 +117,13 @@ const styles = `
     .email-brand-note { display: table-cell !important; }
     .email-code { font-size: 42px !important; letter-spacing: 8px !important; }
   }
+  @media (prefers-color-scheme: light) {
+    .email-logo-default { display: none !important; }
+    .email-logo-light { display: block !important; max-height: 31px !important; overflow: visible !important; }
+  }
   @media (prefers-color-scheme: dark) {
-    .email-logo-light { display: none !important; }
-    .email-logo-dark { display: block !important; }
+    .email-logo-default { display: none !important; }
+    .email-logo-dark { display: block !important; max-height: 31px !important; overflow: visible !important; }
     .email-surface { background-color: ${palette.dark.surface} !important; }
     .email-card { background-color: ${palette.dark.card} !important; border-color: ${palette.dark.line} !important; }
     .email-text { color: ${palette.dark.content} !important; }
@@ -156,8 +161,15 @@ function renderHtml(
           <table role="presentation" width="100%" style="width:100%;">
             <tr>
               <td style="width:152px;">
-                <img class="email-logo-light" src="cid:${EMAIL_BRAND_IMAGES[0]!.cid}" alt="DopaFit" width="143" height="31" style="display:block; width:143px; height:31px; border:0; color:${c.content}; font-size:22px;">
-                <img class="email-logo-dark" src="cid:${EMAIL_BRAND_IMAGES[1]!.cid}" alt="DopaFit" width="143" height="31" style="display:none; width:143px; height:31px; border:0; color:${palette.dark.content}; font-size:22px; mso-hide:all;">
+                <img class="email-logo-default" src="cid:${EMAIL_BRAND_IMAGES[0]!.cid}" alt="DopaFit" width="143" height="31" style="display:block; width:143px; height:31px; border:0; color:${palette.logo}; font-size:22px;">
+                <!--[if !mso]><!-->
+                <div class="email-logo-light" style="display:none; max-height:0; overflow:hidden; mso-hide:all;">
+                  <img src="cid:${EMAIL_BRAND_IMAGES[2]!.cid}" alt="DopaFit" width="143" height="31" style="display:block; width:143px; height:31px; border:0; color:${c.content}; font-size:22px;">
+                </div>
+                <div class="email-logo-dark" style="display:none; max-height:0; overflow:hidden; mso-hide:all;">
+                  <img src="cid:${EMAIL_BRAND_IMAGES[1]!.cid}" alt="DopaFit" width="143" height="31" style="display:block; width:143px; height:31px; border:0; color:${palette.dark.content}; font-size:22px;">
+                </div>
+                <!--<![endif]-->
               </td>
               <td align="right" class="email-muted email-brand-note" style="display:none; font-size:11px; line-height:18px; letter-spacing:1px; color:${c.muted};">ВАШ РИТМ. ВАШ ПРОГРЕСС.</td>
             </tr>

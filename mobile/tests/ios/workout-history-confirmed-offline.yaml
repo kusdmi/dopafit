@@ -1,0 +1,19 @@
+appId: host.exp.Exponent
+---
+# A personal workout has received 201; leave the owner signed in, stop only the API.
+- runFlow: restart-auth-screen.yaml
+- tapOn: 'Local workout history \(dev\)'
+- assertVisible: 'Локальная история закрыта.'
+- assertNotVisible: 'На момент подтверждения: .*'
+- tapOn: Open saved local data
+- extendedWaitUntil:
+    visible: 'acked #[0-9]+'
+    timeout: 15000
+- assertVisible: 'Локально: .*'
+- scrollUntilVisible:
+    element:
+      text: '.*мин\. .*кг · сред\. .*кг · макс\. .*кг.*'
+    direction: DOWN
+- assertVisible: 'На момент подтверждения: .*'
+- assertVisible: 'Средний отдых: .*'
+- assertNotVisible: 'Онлайн: серверная сессия подтверждена'

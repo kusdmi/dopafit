@@ -1,0 +1,13 @@
+appId: host.exp.Exponent
+---
+# Run after auth-cold-offline and api-on. No login input.
+- runFlow: restart-auth-screen.yaml
+- extendedWaitUntil:
+    visible: 'Онлайн: серверная сессия подтверждена'
+    timeout: 20000
+- assertVisible: 'Локальные данные открыты'
+- assertVisible: 'Pending outbox: 0'
+- assertVisible: 'acked #[0-9]+'
+- tapOn: Sign out
+- assertVisible: 'Локальные данные закрыты'
+- assertNotVisible: Open saved local data

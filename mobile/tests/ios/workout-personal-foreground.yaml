@@ -1,0 +1,11 @@
+appId: host.exp.Exponent
+---
+# Before running, background Expo Go for >= 60s after workout-personal-edit,
+# then foreground the same process without stopping it (see mobile/README.md).
+- assertVisible: Отдых завершён
+- assertVisible:
+    id: mvp-rest-time
+    text: '0:00'
+- tapOn: Начать отдых
+- tapOn: Пауза таймера
+- assertVisible: Пауза

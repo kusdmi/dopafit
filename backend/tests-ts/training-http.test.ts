@@ -665,6 +665,28 @@ describe("training PostgreSQL and HTTP behavior", () => {
   });
 
   describe("exercise favorites and quota", () => {
+    it("counts only the viewer's visible favorite exercises in every category", async () => {
+      const owner = await user();
+      const other = await user();
+      const own = await exercise(owner);
+      const hidden = await exercise(other);
+      await exercise(owner);
+      await body(await call(owner, `/exercises/${own.id}/favorite?is_favorite=true`, "PUT"));
+      await body(await call(other, `/exercises/${hidden.id}/favorite?is_favorite=true`, "PUT"));
+      const all = S.CategoryOut.array().parse(
+        await body(await call(owner, "/exercises/categories")),
+      );
+      expect(all.find((item) => item.id === category)?.exercise_count).toBe(2);
+      const favorites = S.CategoryOut.array().parse(
+        await body(await call(owner, "/exercises/categories?favorites_only=true")),
+      );
+      expect(favorites.find((item) => item.id === category)?.exercise_count).toBe(1);
+      await body(await call(owner, `/exercises/${own.id}/favorite?is_favorite=false`, "PUT"));
+      const empty = S.CategoryOut.array().parse(
+        await body(await call(owner, "/exercises/categories?favorites_only=true")),
+      );
+      expect(empty.every((item) => item.exercise_count === 0)).toBe(true);
+    });
     it("lists a favorited shared exercise under the favorites filter", async () => {
       const trainer = await user("trainer");
       const client = await user();
@@ -1014,6 +1036,261 @@ describe("training PostgreSQL and HTTP behavior", () => {
   });
 
   describe("workout session synchronization", () => {
+    it("validates, shares and retains drop sets for offline sync and separate exercise histories", async () => {
+      const trainer = await user("trainer");
+      const client = await user();
+      const linked = await link(trainer, client);
+      const first = await exercise(trainer);
+      const second = await exercise(trainer);
+      const pair = {
+        id: crypto.randomUUID(),
+        kind: "drop_set",
+        position: 0,
+        exercises: [first, second].map((ex, index) => ({
+          id: crypto.randomUUID(),
+          exercise_id: ex.id,
+          sets: 2,
+          reps: index === 0 ? 10 : 12,
+          variant_order: index,
+        })),
+      };
+      const ordinary = {
+        id: crypto.randomUUID(),
+        position: 1,
+        exercises: [
+          { id: crypto.randomUUID(), custom_name: "Pushups", sets: 1, reps: 10, variant_order: 0 },
+        ],
+      };
+      const draft = {
+        id: crypto.randomUUID(),
+        name: "Drop sets",
+        days: [{ id: crypto.randomUUID(), name: "Day", position: 0, slots: [pair, ordinary] }],
+      };
+      for (const invalid of [
+        [pair.exercises[0]],
+        [...pair.exercises, { ...pair.exercises[1], id: crypto.randomUUID(), variant_order: 2 }],
+        [pair.exercises[0], { ...pair.exercises[1], sets: 3 }],
+        [pair.exercises[0], { ...pair.exercises[1], variant_order: 2 }],
+      ]) {
+        await body(
+          await call(trainer, "/programs", "POST", {
+            ...draft,
+            days: [{ ...draft.days[0], slots: [{ ...pair, exercises: invalid }] }],
+          }),
+          422,
+        );
+      }
+      const saved = S.ProgramOut.parse(
+        await body(await call(trainer, "/programs", "POST", draft), 201),
+      );
+      expect(saved.days[0].slots[0]).toMatchObject({
+        kind: "drop_set",
+        exercises: [
+          { exercise_id: first.id, reps: 10 },
+          { exercise_id: second.id, reps: 12 },
+        ],
+      });
+      expect(saved.days[0].slots[1].kind).toBe("exercise");
+      const shared = await body(
+        await call(trainer, `/programs/${saved.id}/share`, "POST", { client_id: linked.id }),
+      );
+      const copy = S.ProgramOut.parse(await body(await call(client, `/programs/${shared.id}`)));
+      expect(copy.days[0].slots[0]).toMatchObject({
+        kind: "drop_set",
+        exercises: [
+          { exercise_id: first.id, reps: 10 },
+          { exercise_id: second.id, reps: 12 },
+        ],
+      });
+      const pending = session(saved, "2026-09-09", [30, 20, 31, 21]);
+      pending.sets[1].variant_id = pair.exercises[1].id;
+      pending.sets[3].variant_id = pair.exercises[1].id;
+      const partial = session(copy, "2026-09-09", [40]);
+      partial.exercises[0].is_completed = false;
+      const partialSummary = await body(
+        await call(client, "/workouts/sessions/sync", "POST", partial),
+        201,
+      );
+      expect(partialSummary.exercises).toHaveLength(1);
+      expect(partialSummary.avg_rest_seconds).toBeNull();
+      const emptyHistory = await body(
+        await call(client, `/workouts/history/by-exercise/${second.id}`),
+      );
+      expect(emptyHistory.days).toEqual([]);
+
+      const changed = S.ProgramOut.parse(
+        await body(
+          await call(trainer, `/programs/${saved.id}`, "PUT", {
+            ...draft,
+            expected_updated_at: saved.updated_at,
+            days: [
+              {
+                ...draft.days[0],
+                slots: [
+                  {
+                    ...pair,
+                    exercises: [
+                      pair.exercises[0],
+                      {
+                        ...pair.exercises[1],
+                        id: crypto.randomUUID(),
+                        exercise_id: null,
+                        custom_name: "Replacement",
+                      },
+                    ],
+                  },
+                  ordinary,
+                ],
+              },
+            ],
+          }),
+        ),
+      );
+      expect(changed.days[0].slots[0].exercises[1].name).toBe("Replacement");
+      // Remove the whole pair before the locally recorded workout reconnects.
+      await body(
+        await call(trainer, `/programs/${saved.id}`, "PUT", {
+          ...draft,
+          expected_updated_at: changed.updated_at,
+          days: [{ ...draft.days[0], slots: [ordinary] }],
+        }),
+      );
+      expect((await call(client, "/workouts/sessions/sync", "POST", pending)).status).toBe(404);
+      const summary = await body(
+        await call(trainer, "/workouts/sessions/sync", "POST", pending),
+        201,
+      );
+      expect(summary.avg_rest_seconds).toBe(60);
+      for (const [ex, weights] of [
+        [first, [30, 31]],
+        [second, [20, 21]],
+      ] as const) {
+        const history = S.CatalogExerciseHistoryOut.parse(
+          await body(await call(trainer, `/workouts/history/by-exercise/${ex.id}`)),
+        );
+        expect(history.days.flatMap((day) => day.entries.map((set) => set.weight))).toEqual(
+          weights,
+        );
+      }
+      await body(await call(trainer, "/workouts/sessions/sync", "POST", pending));
+    });
+
+    it("pages across days and same-day sessions without requiring calendar rows", async () => {
+      const owner = await user(),
+        stranger = await user();
+      const plan = await program(owner);
+      const recordings = [
+        session(plan, "2026-08-10"),
+        session(plan, "2026-08-11"),
+        session(plan, "2026-08-11", []),
+      ];
+      for (const draft of recordings)
+        await body(await call(owner, "/workouts/sessions/sync", "POST", draft), 201);
+      // Simulate a historical/off-calendar workout; the journal must not join through calendar_events.
+      await environment.db
+        .delete(T.calendar_events)
+        .where(eq(T.calendar_events.workout_session_id, recordings[0].id));
+      const first = S.SessionJournalPage.parse(
+        await body(await call(owner, "/workouts/sessions?limit=1")),
+      );
+      expect(first.items).toHaveLength(1);
+      expect(first.items[0].local_date).toBe("2026-08-11");
+      const next = S.SessionJournalPage.parse(
+        await body(await call(owner, "/workouts/sessions?cursor=" + first.next_cursor)),
+      );
+      expect(next.items.map((item) => item.id)).not.toContain(first.items[0].id);
+      expect([...first.items, ...next.items].map((item) => item.id).sort()).toEqual(
+        recordings.map((item) => item.id).sort(),
+      );
+      expect(next.next_cursor).toBeNull();
+      const filtered = await body(
+        await call(owner, "/workouts/sessions?date_to=2026-08-10&program_id=" + plan.id),
+      );
+      expect(filtered.items.map((item: { id: string }) => item.id)).toEqual([recordings[0].id]);
+      expect((await body(await call(stranger, "/workouts/sessions"))).items).toEqual([]);
+      const detail = S.SessionJournalDetail.parse(
+        await body(await call(owner, "/workouts/sessions/" + recordings[0].id)),
+      );
+      expect(detail.sets.map((set) => set.id)).toEqual(recordings[0].sets.map((set) => set.id));
+      await body(await call(stranger, "/workouts/sessions/" + recordings[0].id), 404);
+    });
+
+    it("uses the performed set version to protect historical updates and deletes", async () => {
+      const owner = await user();
+      const draft = session(await program(owner));
+      await body(await call(owner, "/workouts/sessions/sync", "POST", draft), 201);
+      const detail = S.SessionJournalDetail.parse(
+        await body(await call(owner, "/workouts/sessions/" + draft.id)),
+      );
+      const set = detail.sets[0];
+      const path =
+        "/workouts/sets/" + set.id + "?expected_updated_at=" + encodeURIComponent(set.updated_at);
+      await body(await call(owner, path, "PATCH", { weight: 45, reps: 3 }));
+      await body(await call(owner, path, "PATCH", { weight: 60, reps: 2 }), 409);
+      await body(await call(owner, path, "DELETE"), 409);
+      const fresh = S.SessionJournalDetail.parse(
+        await body(await call(owner, "/workouts/sessions/" + draft.id)),
+      );
+      expect(fresh.sets[0]).toMatchObject({ id: set.id, weight: 45, reps: 3 });
+    });
+
+    it("separates trainer recordings and refuses a stale subject or an inactive card", async () => {
+      const trainer = await user("trainer"),
+        client = await user();
+      const plan = await program(trainer);
+      const otherCard = await card(trainer);
+      const otherTrainer = await user("trainer");
+      const linked = await link(trainer, client);
+      const draft = {
+        ...session(plan, "2026-09-09", [75], linked.id),
+        started_at: "2026-09-09T12:01:00Z",
+        finished_at: "2026-09-09T12:30:00Z",
+        expected_client_user_id: client.id,
+      };
+      const path = "/workouts/sessions";
+      const scoped = path + "/sync/scoped";
+      await body(
+        await call(trainer, scoped, "POST", { ...draft, expected_client_user_id: undefined }),
+        422,
+      );
+      await body(await call(otherTrainer, scoped, "POST", draft), 404);
+      await body(
+        await call(trainer, scoped, "POST", { ...draft, expected_client_user_id: null }),
+        409,
+      );
+      const replay = await Promise.all([
+        call(trainer, scoped, "POST", draft),
+        call(trainer, scoped, "POST", draft),
+      ]);
+      expect(replay.map((res) => res.status).sort()).toEqual([200, 201]);
+      await body(
+        await call(trainer, scoped, "POST", {
+          ...draft,
+          client_id: otherCard.id,
+          expected_client_user_id: null,
+        }),
+        409,
+      );
+      expect((await body(await call(trainer, path))).items).toEqual([]);
+      expect(
+        (await body(await call(trainer, path + "?client_id=" + linked.id))).items,
+      ).toMatchObject([{ id: draft.id }]);
+      await body(await call(trainer, path + "/" + draft.id), 404);
+      await body(await call(client, path + "/" + draft.id), 404);
+      await body(await call(trainer, "/clients/" + linked.id + "/archive", "POST"));
+      expect(await body(await call(trainer, "/clients/" + linked.id))).toMatchObject({
+        full_name: null,
+        phone: null,
+        injuries: null,
+        workout_count: 0,
+      });
+      await body(await call(trainer, path + "/" + draft.id + "?client_id=" + linked.id), 404);
+      await body(await call(trainer, scoped, "POST", draft), 404);
+      await body(await call(trainer, "/clients/" + linked.id + "/unarchive", "POST"));
+      await body(await call(client, "/clients/" + linked.id + "/unlink", "POST"));
+      await body(await call(trainer, scoped, "POST", { ...draft, id: crypto.randomUUID() }), 404);
+    });
+
     it("reloads a finished session summary for its owner and hides it from another account", async () => {
       const owner = await user();
       const stranger = await user();
@@ -1126,6 +1403,165 @@ describe("training PostgreSQL and HTTP behavior", () => {
         ),
       );
       expect(history.days.map((d) => d.date)).toEqual(["2026-09-09"]);
+    });
+  });
+
+  describe("catalog exercise history", () => {
+    it("combines programs and preserves edits and deletions on sync replay", async () => {
+      const owner = await user();
+      const ex = await exercise(owner);
+      const a = await program(owner, ex.id);
+      const b = await program(owner, ex.id);
+      const first = session(a);
+      const second = session(b);
+      await body(await call(owner, "/workouts/sessions/sync", "POST", first), 201);
+      await body(await call(owner, "/workouts/sessions/sync", "POST", second), 201);
+      expect((await call(owner, `/programs/${b.id}`, "DELETE")).status).toBe(204);
+      const path = `/workouts/history/by-exercise/${ex.id}`;
+      const history = S.CatalogExerciseHistoryOut.parse(await body(await call(owner, path)));
+      expect(history.days.flatMap((day) => day.entries)).toHaveLength(
+        first.sets.length + second.sets.length,
+      );
+      expect(history.days.flatMap((day) => day.entries).every((entry) => entry.can_edit)).toBe(
+        true,
+      );
+      const setId = first.sets[0]!.id;
+      await body(await call(owner, `/workouts/sets/${setId}`, "PATCH", { weight: 72.5, reps: 8 }));
+      const updatedSummary = S.SessionSummaryOut.parse(
+        await body(await call(owner, `/workouts/sessions/${first.id}/summary`)),
+      );
+      expect(updatedSummary.exercises[0]?.max.value).toBe(72.5);
+      await body(await call(owner, "/workouts/sessions/sync", "POST", first));
+      const edited = S.CatalogExerciseHistoryOut.parse(await body(await call(owner, path)))
+        .days.flatMap((day) => day.entries)
+        .find((entry) => entry.set_id === setId);
+      expect(edited).toMatchObject({
+        weight: 72.5,
+        reps: 8,
+        performed_at: new Date(first.sets[0]!.performed_at).toISOString(),
+      });
+      for (const set of first.sets)
+        await body(await call(owner, `/workouts/sets/${set.id}`, "DELETE"));
+      await body(await call(owner, "/workouts/sessions/sync", "POST", first));
+      const summary = S.SessionSummaryOut.parse(
+        await body(await call(owner, `/workouts/sessions/${first.id}/summary`)),
+      );
+      expect(summary.exercises).toEqual([]);
+      const remaining = S.CatalogExerciseHistoryOut.parse(
+        await body(await call(owner, path)),
+      ).days.flatMap((day) => day.entries);
+      expect(remaining).toHaveLength(second.sets.length);
+    });
+
+    it("rejects strangers, invalid values and changes to set identity or time", async () => {
+      const owner = await user();
+      const stranger = await user();
+      const ex = await exercise(owner);
+      const draft = session(await program(owner, ex.id));
+      await body(await call(owner, "/workouts/sessions/sync", "POST", draft), 201);
+      const path = `/workouts/sets/${draft.sets[0]!.id}`;
+      expect((await call(stranger, `/workouts/history/by-exercise/${ex.id}`)).status).toBe(404);
+      expect((await call(stranger, path, "PATCH", { weight: 10, reps: 1 })).status).toBe(404);
+      expect((await call(stranger, path, "DELETE")).status).toBe(404);
+      for (const patch of [
+        { weight: -1, reps: 1 },
+        { weight: 2001, reps: 1 },
+        { weight: 1, reps: 0 },
+        { weight: 1, reps: 1.5 },
+        { weight: 1, reps: 1, performed_at: now },
+      ]) {
+        expect((await call(owner, path, "PATCH", patch)).status).toBe(422);
+      }
+    });
+
+    it("lets a trainer edit only card-recorded results and revokes access on unlink", async () => {
+      const trainer = await user("trainer");
+      const client = await user();
+      const linked = await link(trainer, client);
+      const ex = await exercise(trainer);
+      await environment.db
+        .insert(T.exercise_shares)
+        .values({ exercise_id: ex.id, user_id: client.id });
+      const own = session(await program(client, ex.id), "2026-09-10", [40]);
+      const coached = session(await program(trainer, ex.id), "2026-09-10", [50], linked.id);
+      // The relationship starts at the test clock on September 9.
+      own.started_at = "2026-09-10T10:00:00Z";
+      own.finished_at = "2026-09-10T10:30:00Z";
+      own.local_date = "2026-09-10";
+      own.sets[0]!.performed_at = "2026-09-10T10:01:00Z";
+      await body(await call(client, "/workouts/sessions/sync", "POST", own), 201);
+      await body(await call(trainer, "/workouts/sessions/sync", "POST", coached), 201);
+      const path = `/workouts/history/by-exercise/${ex.id}?client_id=${linked.id}`;
+      const entries = S.CatalogExerciseHistoryOut.parse(
+        await body(await call(trainer, path)),
+      ).days.flatMap((day) => day.entries);
+      expect(entries.find((entry) => entry.set_id === own.sets[0]!.id)?.can_edit).toBe(false);
+      expect(entries.find((entry) => entry.set_id === coached.sets[0]!.id)?.can_edit).toBe(true);
+      expect(
+        (
+          await call(trainer, `/workouts/sets/${own.sets[0]!.id}?client_id=${linked.id}`, "PATCH", {
+            weight: 60,
+            reps: 5,
+          })
+        ).status,
+      ).toBe(404);
+      await body(
+        await call(
+          trainer,
+          `/workouts/sets/${coached.sets[0]!.id}?client_id=${linked.id}`,
+          "PATCH",
+          { weight: 60, reps: 5 },
+        ),
+      );
+      await environment.db
+        .update(T.trainer_clients)
+        .set({ status: "unlinked" })
+        .where(eq(T.trainer_clients.id, linked.id));
+      expect((await call(trainer, path)).status).toBe(404);
+      expect(
+        (
+          await call(
+            trainer,
+            `/workouts/sets/${coached.sets[0]!.id}?client_id=${linked.id}`,
+            "DELETE",
+          )
+        ).status,
+      ).toBe(404);
+    });
+
+    it("supports managed clients without an account and hides results outside access periods", async () => {
+      const trainer = await user("trainer");
+      const managed = await card(trainer);
+      const ex = await exercise(trainer);
+      const p = await program(trainer, ex.id);
+      const draft = session(p, "2026-09-10", [25], managed.id);
+      const outside = session(p, "2026-08-01", [15], managed.id);
+      await body(await call(trainer, "/workouts/sessions/sync", "POST", outside), 201);
+      await body(await call(trainer, "/workouts/sessions/sync", "POST", draft), 201);
+      const path = `/workouts/history/by-exercise/${ex.id}?client_id=${managed.id}`;
+      expect(
+        S.CatalogExerciseHistoryOut.parse(await body(await call(trainer, path))).days,
+      ).toHaveLength(1);
+      expect(
+        (
+          await call(
+            trainer,
+            `/workouts/sets/${outside.sets[0]!.id}?client_id=${managed.id}`,
+            "PATCH",
+            { weight: 20, reps: 5 },
+          )
+        ).status,
+      ).toBe(404);
+      await body(
+        await call(
+          trainer,
+          `/workouts/sets/${draft.sets[0]!.id}?client_id=${managed.id}`,
+          "DELETE",
+        ),
+      );
+      expect(S.CatalogExerciseHistoryOut.parse(await body(await call(trainer, path))).days).toEqual(
+        [],
+      );
     });
   });
 
@@ -1348,6 +1784,147 @@ describe("training PostgreSQL and HTTP behavior", () => {
       });
     });
 
+    it("allows a trainer to create and update numerical measurements for an active linked client", async () => {
+      const trainer = await user("trainer");
+      const client = await user();
+      const linked = await link(trainer, client);
+      const input = { id: crypto.randomUUID(), date: "2026-08-01", weight: 0, waist: 81 };
+      const path = `/measurements?client_id=${linked.id}`;
+      const created = await body(await call(trainer, path, "POST", input), 201);
+      expect(created).toMatchObject({ ...input, photos: [] });
+      expect(await body(await call(client, `/measurements/${created.id}`))).toMatchObject(input);
+      expect(
+        await body(await call(trainer, path, "POST", { ...input, weight: 100 })),
+      ).toMatchObject({ weight: 0 });
+      expect(
+        await body(await call(trainer, path, "POST", { ...input, id: crypto.randomUUID() }), 409),
+      ).toMatchObject({ code: "measurement_date_conflict" });
+      await uploadPhoto(client, created.id, "front");
+      expect(
+        await body(
+          await call(trainer, `/measurements/${created.id}?client_id=${linked.id}`, "PUT", {
+            ...input,
+            weight: 76,
+          }),
+        ),
+      ).toMatchObject({ weight: 76, photos: [] });
+      expect(await body(await call(client, `/measurements/${created.id}`))).toMatchObject({
+        weight: 76,
+        photos: [{ kind: "front" }],
+      });
+      const [stored] = await environment.db
+        .select()
+        .from(T.measurements)
+        .where(eq(T.measurements.id, created.id));
+      expect(stored.created_by_user_id).toBe(trainer.id);
+    });
+
+    it("rejects writes to another trainer's client, another subject's row and inactive cards", async () => {
+      const trainer = await user("trainer");
+      const stranger = await user("trainer");
+      const client = await user();
+      const linked = await link(trainer, client);
+      const record = await measurement(client, "2026-09-01", 80);
+      const input = { date: "2026-09-02", weight: 77 };
+      const path = `/measurements?client_id=${linked.id}`;
+      for (const actor of [stranger, client]) {
+        const status = actor.role === "trainer" ? 404 : 403;
+        expect((await call(actor, path, "POST", input)).status).toBe(status);
+        expect(
+          (await call(actor, `/measurements/${record.id}?client_id=${linked.id}`, "PUT", input))
+            .status,
+        ).toBe(status);
+      }
+      const other = await measurement(stranger, "2026-09-01", 100);
+      expect(
+        (await call(trainer, `/measurements/${other.id}?client_id=${linked.id}`, "PUT", input))
+          .status,
+      ).toBe(404);
+      expect((await call(trainer, path, "POST", { ...input, weight: 10000 })).status).toBe(422);
+      for (const status of ["archived", "unlinked"] as const) {
+        await environment.db
+          .update(T.trainer_clients)
+          .set({ status })
+          .where(eq(T.trainer_clients.id, linked.id));
+        expect((await call(trainer, path, "POST", input)).status).toBe(404);
+        expect(
+          (await call(trainer, `/measurements/${record.id}?client_id=${linked.id}`, "PUT", input))
+            .status,
+        ).toBe(404);
+      }
+      expect(await body(await call(client, `/measurements/${record.id}`))).toMatchObject({
+        weight: 80,
+      });
+    });
+
+    it("stores managed-client measurements and merges them on registration with client values taking precedence", async () => {
+      const trainer = await user("trainer");
+      const managed = await card(trainer, "+79990009981");
+      const path = `/measurements?client_id=${managed.id}`;
+      const custom_values = [{ slot: 1, name: "Bodyfat", unit: "%", value: 17 }];
+      const first = await body(
+        await call(trainer, path, "POST", {
+          date: "2026-08-01",
+          weight: 81,
+          waist: 0,
+          chest: 99,
+          custom_values,
+        }),
+        201,
+      );
+      const second = await body(
+        await call(trainer, path, "POST", { date: "2026-08-02", weight: 80 }),
+        201,
+      );
+      expect(await body(await call(trainer, path))).toMatchObject({ total: 2 });
+      expect(
+        await body(await call(trainer, `/measurements/custom-fields?client_id=${managed.id}`)),
+      ).toEqual([{ slot: 1, name: "Bodyfat", unit: "%" }]);
+      expect(
+        await body(
+          await call(trainer, `/analytics/anthropometry/parameters?client_id=${managed.id}`),
+        ),
+      ).toMatchObject({
+        parameters: expect.arrayContaining(["weight", "waist"]),
+        custom_slots: [1],
+      });
+      expect(
+        (await call(trainer, `/measurements/${first.id}/photos`, "POST", new FormData())).status,
+      ).not.toBe(201);
+      const client = await user("client", "+79990009981");
+      const own = await measurement(client, "2026-08-01", 75);
+      const clientCustom = [{ slot: 2, name: "Client field", unit: "cm", value: 0 }];
+      await body(
+        await call(client, `/measurements/${own.id}`, "PUT", {
+          date: own.date,
+          weight: 75,
+          waist: 0,
+          custom_values: clientCustom,
+        }),
+      );
+      await uploadPhoto(client, own.id, "front");
+      await link(trainer, client);
+      expect(await body(await call(client, `/measurements/${own.id}`))).toMatchObject({
+        weight: 75,
+        waist: 0,
+        chest: 99,
+        custom_values: expect.arrayContaining([...custom_values, ...clientCustom]),
+        photos: [{ kind: "front" }],
+      });
+      expect(await body(await call(client, `/measurements/${second.id}`))).toMatchObject({
+        weight: 80,
+      });
+      expect(await body(await call(trainer, path))).toMatchObject({ total: 2 });
+      expect(
+        (
+          await call(trainer, `/measurements/${second.id}?client_id=${managed.id}`, "PUT", {
+            date: "2026-08-02",
+            weight: 79,
+          })
+        ).status,
+      ).toBe(200);
+    });
+
     it("replaces every field of a measurement on update", async () => {
       const owner = await user();
       const second = S.MeasurementOut.parse(
@@ -1528,6 +2105,107 @@ describe("training PostgreSQL and HTTP behavior", () => {
   });
 
   describe("revoked trainer access", () => {
+    it("gates client cards on accepted links and stops disclosing the live profile after unlink", async () => {
+      const trainer = await user("trainer");
+      const client = await user("client", "+79995551140");
+      const p = await program(trainer);
+      const invite = S.LinkRequestOut.parse(
+        await body(await call(trainer, "/link-requests", "POST", { query: client.email }), 201),
+      );
+      const pending = S.ClientsListOut.parse(await body(await call(trainer, "/clients")));
+      expect(pending.items).toHaveLength(0);
+      const accountPath = `/clients/${client.id}`;
+      expect((await call(trainer, accountPath)).status).toBe(404);
+      await body(await call(client, `/link-requests/${invite.id}/accept`, "POST"));
+      const active = S.ClientsListOut.parse(await body(await call(trainer, "/clients")));
+      const linked = active.items[0]!;
+      expect(linked.id).not.toBe(client.id);
+      expect((await call(trainer, accountPath)).status).toBe(404);
+      const otherTrainer = await user("trainer");
+      expect((await call(otherTrainer, `/clients/${linked.id}`)).status).toBe(404);
+      expect(await body(await call(trainer, `/clients/${linked.id}`))).toMatchObject({
+        client_user_id: client.id,
+        full_name: `Name ${client.id}`,
+        phone: "+79995551140",
+      });
+
+      await body(await call(client, `/clients/${linked.id}/unlink`, "POST"));
+      await environment.db
+        .update(T.user_profiles)
+        .set({ full_name: "Private updated name", injuries: "Private updated injuries" })
+        .where(eq(T.user_profiles.user_id, client.id));
+      await environment.db
+        .update(T.users)
+        .set({ phone: "+79995551141" })
+        .where(eq(T.users.id, client.id));
+      expect((await call(trainer, `/clients/${linked.id}`)).status).toBe(404);
+      expect(
+        (await call(trainer, `/clients/${linked.id}/trainer-fields`, "PATCH", { note: "Note" }))
+          .status,
+      ).toBe(404);
+      expect(
+        (await call(trainer, `/programs/${p.id}/share`, "POST", { client_id: linked.id })).status,
+      ).toBe(404);
+      const after = S.ClientsListOut.parse(await body(await call(trainer, "/clients")));
+      expect(after.items).toEqual([
+        {
+          id: linked.id,
+          status: "unlinked",
+          start_date: linked.start_date,
+          end_date: linked.end_date,
+          display_name: "Клиент",
+          full_name: null,
+          phone: null,
+          has_injuries: false,
+          client_user_id: null,
+          workout_count: 0,
+          last_activity_at: null,
+        },
+      ]);
+      const settled = await body(await call(trainer, "/link-requests"));
+      expect(settled[0]).toMatchObject({
+        id: invite.id,
+        status: "accepted",
+        counterpart: { name: "Клиент" },
+      });
+      const retry = await body(
+        await call(trainer, "/link-requests", "POST", { query: client.email }),
+        201,
+      );
+      expect(retry).toMatchObject({ status: "pending", counterpart: { name: "Клиент" } });
+      expect((await call(trainer, `/clients/${linked.id}`)).status).toBe(404);
+    });
+
+    it("keeps a trainer-owned copy but hides the live name on a converted client card", async () => {
+      const trainer = await user("trainer");
+      const phone = "+79995551150";
+      const managed = await card(trainer, phone);
+      const original = await program(trainer);
+      const copy = await body(
+        await call(trainer, `/programs/${original.id}/share`, "POST", { client_id: managed.id }),
+      );
+      const client = await user("client", phone);
+      const linked = await link(trainer, client);
+      expect(linked.id).toBe(managed.id);
+      const list = async () =>
+        S.ProgramListItem.array().parse(
+          await body(await call(trainer, "/programs?standard=false")),
+        );
+      expect((await list()).find((p) => p.id === copy.id)?.for_client_name).toBe(
+        `Name ${client.id}`,
+      );
+
+      await body(await call(client, `/clients/${linked.id}/unlink`, "POST"));
+      await environment.db
+        .update(T.user_profiles)
+        .set({ full_name: "Private updated name" })
+        .where(eq(T.user_profiles.user_id, client.id));
+      expect((await list()).find((p) => p.id === copy.id)).toMatchObject({
+        for_client_id: linked.id,
+        for_client_name: null,
+      });
+    });
+
     it("rejects the former trainer's measurement and analytics reads after unlink", async () => {
       const trainer = await user("trainer");
       const client = await user();
@@ -1942,6 +2620,27 @@ describe("training PostgreSQL and HTTP behavior", () => {
   });
 
   describe("calendar events", () => {
+    it("rejects a stale calendar edit or cancellation when a version was supplied", async () => {
+      const owner = await user();
+      const event = S.EventOut.parse(
+        await body(
+          await call(owner, "/calendar/events", "POST", {
+            date: "2026-10-01",
+            time: "10:00",
+            client_ids: [],
+          }),
+          201,
+        ),
+      );
+      const path =
+        "/calendar/events/" +
+        event.id +
+        "?expected_updated_at=" +
+        encodeURIComponent(event.updated_at!);
+      await body(await call(owner, path, "PUT", { time: "11:15" }));
+      await body(await call(owner, path, "PUT", { time: "12:00" }), 409);
+      await body(await call(owner, path, "DELETE"), 409);
+    });
     it("refuses an event referencing another trainer's client", async () => {
       const trainer = await user("trainer");
       const other = await user("trainer");
@@ -2180,6 +2879,56 @@ describe("training PostgreSQL and HTTP behavior", () => {
       }
     });
 
+    it("keeps the owner's booking after unlink without exposing the former participant", async () => {
+      const { trainer, client, linked, event } = await booked();
+      const keptClient = await user();
+      const kept = await link(trainer, keptClient);
+      const eventPath = `/calendar/events/${event.id}`;
+      const monthPath = "/calendar/month?year=2026&month=9";
+      const p = await program(trainer);
+      await body(
+        await call(trainer, eventPath, "PUT", {
+          client_ids: [linked.id, kept.id],
+          program_id: p.id,
+        }),
+      );
+      expect((await call(client, eventPath, "PUT", { time: "13:00" })).status).toBe(404);
+      await body(await call(client, `/clients/${linked.id}/unlink`, "POST"));
+      await environment.db
+        .update(T.user_profiles)
+        .set({ full_name: "Private updated name" })
+        .where(eq(T.user_profiles.user_id, client.id));
+
+      for (const viewer of [trainer, keptClient]) {
+        const month = S.CalendarMonthOut.parse(await body(await call(viewer, monthPath)));
+        expect(month.events.find((e) => e.id === event.id)).toMatchObject({
+          date: event.date,
+          time: event.time,
+          status: "planned",
+          type: "with_clients",
+          program_id: p.id,
+          clients: [{ client_id: kept.id, name: `Name ${keptClient.id}` }],
+        });
+        expect(month.stats.unique_clients).toBe(1);
+      }
+      expect((await body(await call(client, monthPath))).events).toEqual([]);
+      const dashboard = S.DashboardOut.parse(
+        await body(await call(client, "/analytics/dashboard")),
+      );
+      expect(dashboard.week.find((d) => d.date === event.date)?.has_client_workout).toBe(false);
+      expect((await call(trainer, eventPath, "PUT", { time: "13:00" })).status).toBe(404);
+      expect((await call(trainer, eventPath, "PUT", { client_ids: [linked.id] })).status).toBe(404);
+      expect(
+        (await call(trainer, eventPath, "PUT", { status: "cancelled", time: "13:00" })).status,
+      ).toBe(404);
+      const cancelled = await body(await call(trainer, eventPath, "PUT", { status: "cancelled" }));
+      expect(cancelled).toMatchObject({
+        id: event.id,
+        status: "cancelled",
+        clients: [{ client_id: kept.id }],
+      });
+    });
+
     it("marks the booked day on the client's home week strip", async () => {
       const { client } = await booked();
       const dashboard = S.DashboardOut.parse(
@@ -2242,6 +2991,130 @@ describe("training PostgreSQL and HTTP behavior", () => {
           )
         ).rows[0].count,
       ).toBe(1);
+    });
+  });
+
+  describe("explicit calendar booking", () => {
+    const month = "/calendar/month?year=2026&month=9";
+    const sync = "/workouts/sessions/sync";
+    const booking = (event: { id: string; updated_at?: string }) => ({
+      id: event.id,
+      expected_updated_at: event.updated_at!,
+    });
+    const monthEvents = async (viewer: Principal) =>
+      S.CalendarMonthOut.parse(await body(await call(viewer, month))).events;
+    const makeEvent = async (
+      owner: Principal,
+      programId: string,
+      guests: string[] = [],
+      time = "17:00",
+    ) =>
+      S.EventOut.parse(
+        await body(
+          await call(owner, "/calendar/events", "POST", {
+            date: "2026-09-09",
+            time,
+            program_id: programId,
+            client_ids: guests,
+          }),
+          201,
+        ),
+      );
+    const find = async (viewer: Principal, id: string) =>
+      (await monthEvents(viewer)).find((event) => event.id === id)!;
+
+    it("binds two same-source events to distinct copies and completes only the selected event", async () => {
+      const coach = await user("trainer"),
+        athlete = await user(),
+        outsider = await user();
+      const client = await link(coach, athlete);
+      const plan = await program(coach);
+      const earlier = await makeEvent(coach, plan.id, [client.id], "16:00");
+      const later = await makeEvent(coach, plan.id, [client.id], "18:00");
+      const share = "/programs/" + plan.id + "/share-booking";
+      const bound = async (event: typeof earlier) =>
+        (
+          await body(
+            await call(coach, share, "POST", {
+              client_id: client.id,
+              calendar_event: booking(event),
+            }),
+          )
+        ).id as string;
+      const one = await bound(earlier),
+        two = await bound(later);
+      expect(one).not.toBe(two);
+      expect((await find(athlete, earlier.id)).received_program_id).toBe(one);
+      const laterGuest = await find(athlete, later.id);
+      expect(laterGuest).toMatchObject({
+        received_program_id: two,
+        can_complete_received_workout: true,
+      });
+      expect((await find(coach, later.id)).received_program_id).toBeUndefined();
+      expect(await monthEvents(outsider)).toEqual([]);
+      await body(
+        await call(coach, share, "POST", {
+          client_id: client.id,
+          calendar_event: booking(laterGuest),
+        }),
+        409,
+      );
+      const read = async (id: string) =>
+        S.ProgramOut.parse(await body(await call(athlete, "/programs/" + id)));
+      const wrong = { ...session(await read(one)), calendar_event: booking(laterGuest) };
+      await body(await call(athlete, sync, "POST", wrong), 409);
+      await body(await call(outsider, sync, "POST", wrong), 404);
+      const workout = { ...session(await read(two)), calendar_event: booking(laterGuest) };
+      await body(await call(athlete, sync, "POST", workout), 201);
+      await body(await call(athlete, sync, "POST", workout), 200);
+      expect(await find(coach, later.id)).toMatchObject({
+        status: "completed",
+        workout_session_id: workout.id,
+      });
+      expect((await find(coach, earlier.id)).status).toBe("planned");
+      const firstWorkout = session(await read(one));
+      expect((await call(athlete, "/programs/" + one, "DELETE")).status).toBe(204);
+      expect((await find(athlete, earlier.id)).received_program_id).toBeUndefined();
+      await body(
+        await call(athlete, sync + "/scoped", "POST", {
+          ...firstWorkout,
+          calendar_event: booking(await find(coach, earlier.id)),
+        }),
+        409,
+      );
+      await body(await call(athlete, "/clients/" + client.id + "/unlink", "POST"));
+      expect(await monthEvents(athlete)).toEqual([]);
+      await body(
+        await call(athlete, sync, "POST", {
+          ...firstWorkout,
+          calendar_event: booking(await find(coach, earlier.id)),
+        }),
+        404,
+      );
+    });
+
+    it("rejects stale or cancelled bookings without inserting sessions and preserves legacy sync", async () => {
+      const owner = await user();
+      const plan = await program(owner);
+      const first = await makeEvent(owner, plan.id, [], "16:00");
+      const second = await makeEvent(owner, plan.id, [], "18:00");
+      await body(await call(owner, "/calendar/events/" + second.id, "PUT", { time: "20:00" }));
+      const request = { ...session(plan), calendar_event: booking(second) };
+      await body(await call(owner, sync, "POST", request), 409);
+      await body(await call(owner, "/workouts/sessions/" + request.id, "GET"), 404);
+      expect((await call(owner, "/calendar/events/" + second.id, "DELETE")).status).toBe(204);
+      await body(
+        await call(owner, sync, "POST", {
+          ...request,
+          calendar_event: booking(await find(owner, second.id)),
+        }),
+        409,
+      );
+      const legacy = session(plan);
+      await body(await call(owner, sync, "POST", legacy), 201);
+      await body(await call(owner, sync, "POST", legacy), 200);
+      expect((await find(owner, first.id)).workout_session_id).toBe(legacy.id);
+      expect((await find(owner, second.id)).status).toBe("cancelled");
     });
   });
 

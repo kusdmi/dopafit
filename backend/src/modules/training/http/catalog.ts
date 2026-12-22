@@ -31,8 +31,9 @@ export function catalogEndpoints(catalog: CatalogApplication): Endpoint[] {
       path: "/api/v1/exercises/categories",
       operationId: "exercises_list_categories",
       summary: "List Categories",
+      query: z.object({ favorites_only: booleanQuery(false).optional() }),
       ok: z.array(s.CategoryOut),
-      handler: async (i) => catalog.categories(actor(i)),
+      handler: async (i) => catalog.categories(actor(i), boolean(i.query.favorites_only)),
     }),
     endpoint({
       ...exercises,

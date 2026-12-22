@@ -1,0 +1,64 @@
+appId: host.exp.Exponent
+---
+# Resume the draft left by workout-mvp-record.yaml.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- tapOn: Продолжить тренировку
+- scrollUntilVisible:
+    element: '1. 7 повт. × 12 кг'
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    text: Изменить подход
+    below: '1. 7 повт. × 12 кг'
+- tapOn:
+    id: mvp-edit-reps
+- eraseText: 1
+- inputText: '8'
+- pressKey: Enter
+- tapOn:
+    id: mvp-edit-weight
+- eraseText: 2
+- inputText: '15'
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Сохранить подход
+    timeout: 5000
+- tapOn: Сохранить подход
+- scrollUntilVisible:
+    element: '1. 8 повт. × 15 кг'
+    direction: UP
+- assertVisible: '1. 8 повт. × 15 кг'
+- scrollUntilVisible:
+    element:
+      text: '^Раунд 1 · часть 1$'
+    direction: DOWN
+- scrollUntilVisible:
+    element:
+      text: Удалить подход
+      below: '^Раунд 1 · часть 1$'
+    direction: DOWN
+- tapOn:
+    text: Удалить подход
+    below: '^Раунд 1 · часть 1$'
+- scrollUntilVisible:
+    element: Подтвердить удаление подхода
+    direction: DOWN
+- tapOn: Подтвердить удаление подхода
+- scrollUntilVisible:
+    element: Раунд 1 · часть 1 из 2
+    direction: UP
+- assertVisible: Раунд 1 · часть 1 из 2
+- scrollUntilVisible:
+    element:
+      id: mvp-active-totals
+    direction: UP
+    centerElement: true
+- assertVisible: 'Локально: 1 подх. · 8 повт. · 120 кг × повт.'
+- scrollUntilVisible:
+    element: Начать отдых
+    direction: DOWN
+- tapOn: Начать отдых
+- assertVisible: Идёт отсчёт

@@ -237,7 +237,127 @@ describe("entitlements under the resource transaction", () => {
     await create(client);
     expect((await call(client, "/programs", draft())).status).toBe(403);
   });
-  it("allows pre-expiry workouts to sync and standard or received programs to execute for free", async () => {
+  it("issues owner- and version-bound admission for a received copy independently of unlink", async () => {
+    const trainer = await user();
+    const client = await user();
+    const other = await user();
+    await premium(trainer);
+    const own = await create(client);
+    const [card] = await db
+      .insert(T.trainer_clients)
+      .values({
+        trainer_id: trainer,
+        user_id: client,
+        status: "active",
+        start_date: now().toISOString().slice(0, 10),
+      })
+      .returning();
+    const source = await create(trainer);
+    const large = await create(trainer, draft(4));
+    const share = async (id: string) => {
+      const response = await call(trainer, `/programs/${id}/share`, { client_id: card!.id });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const smallCopy = await share(source.id);
+    const largeCopy = await share(large.id);
+    const admission = (id: string, program = smallCopy.id) =>
+      call(id, `/programs/${program}?workout_admission=true`, undefined, "GET");
+    expect((await admission(trainer)).status).toBe(404);
+    expect((await admission(other)).status).toBe(404);
+    expect((await admission(client, own.id)).status).toBe(404);
+    const plain = await call(client, `/programs/${smallCopy.id}`, undefined, "GET");
+    expect(await plain.json()).not.toHaveProperty("workout_admission");
+    const admitted = await admission(client);
+    expect(admitted.status).toBe(200);
+    expect(admitted.headers.get("cache-control")).toBe("private, no-store");
+    const beforeUnlink = await admitted.json();
+    expect(beforeUnlink.workout_admission).toEqual({
+      user_id: client,
+      program_id: smallCopy.id,
+      program_updated_at: beforeUnlink.updated_at,
+      rule: "free_compatible",
+      server_time: now().toISOString(),
+      expires_at: new Date(now().getTime() + 15 * 60_000).toISOString(),
+    });
+    expect(
+      (
+        await call(
+          trainer,
+          `/programs/${source.id}`,
+          {
+            ...draft(2),
+            expected_updated_at: source.updated_at,
+          },
+          "PUT",
+        )
+      ).status,
+    ).toBe(200);
+    expect((await call(trainer, `/clients/${card!.id}/unlink`)).status).toBe(200);
+    expect(
+      (await call(trainer, `/programs/${source.id}/share`, { client_id: card!.id })).status,
+    ).toBe(404);
+    expect(await (await admission(client)).json()).toEqual(beforeUnlink);
+    // First admission check for this copy happens after unlink. The trainer's
+    // Premium and the recipient's expired/cancelled plan cannot grant it.
+    expect(await (await admission(client, largeCopy.id)).json()).toMatchObject({
+      workout_admission: null,
+    });
+    const expiry = new Date(now().getTime() + 120_000);
+    await premium(client);
+    await db
+      .update(T.subscriptions)
+      .set({ ends_at: expiry })
+      .where(eq(T.subscriptions.user_id, client));
+    expect(await (await admission(client, largeCopy.id)).json()).toMatchObject({
+      workout_admission: {
+        user_id: client,
+        program_id: largeCopy.id,
+        program_updated_at: largeCopy.updated_at,
+        rule: "active_subscription",
+        expires_at: expiry.toISOString(),
+      },
+    });
+    await db
+      .update(T.subscriptions)
+      .set({ status: "cancelled" })
+      .where(eq(T.subscriptions.user_id, client));
+    expect(await (await admission(client, largeCopy.id)).json()).toMatchObject({
+      workout_admission: null,
+    });
+    expect((await call(client, `/programs/${smallCopy.id}`, undefined, "DELETE")).status).toBe(204);
+    expect((await admission(client)).status).toBe(404);
+    // An already-started draft still uses the existing sync contract after delete.
+    const day = beforeUnlink.days[0];
+    const slot = day.slots[0];
+    const stamp = now().toISOString();
+    const payload = {
+      id: crypto.randomUUID(),
+      program_id: smallCopy.id,
+      day_id: day.id,
+      started_at: stamp,
+      finished_at: stamp,
+      exercises: [
+        { slot_id: slot.id, chosen_variant_id: slot.exercises[0].id, is_completed: false },
+      ],
+      sets: [
+        {
+          id: crypto.randomUUID(),
+          slot_id: slot.id,
+          variant_id: slot.exercises[0].id,
+          weight: 12,
+          reps: 5,
+          performed_at: stamp,
+        },
+      ],
+    };
+    expect((await call(client, "/workouts/sessions/sync", payload)).status).toBe(201);
+    expect((await call(client, "/workouts/sessions/sync", payload)).status).toBe(200);
+    expect(
+      (await call(trainer, `/workouts/sessions/${payload.id}/summary`, undefined, "GET")).status,
+    ).toBe(404);
+  });
+  it("allows historical sync before expiry and preserves sync for programs outside free selection", async () => {
     const id = await user();
     await premium(id);
     const p = await create(id, draft(4));

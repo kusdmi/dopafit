@@ -1,0 +1,13 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4192/--/workout-finish-test'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|Offline workout finish \(dev\)'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Offline workout finish \(dev\)'
+- assertVisible: 'Диагностика сессии.*'

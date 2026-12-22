@@ -28,14 +28,42 @@ describe("verification email", () => {
     expect(email.html).toContain('lang="ru"');
     expect(email.html).toContain("prefers-color-scheme: dark");
     expect(email.html).not.toMatch(/<script|<link|@import|url\(/i);
-    expect(email.html.match(/<img /g)).toHaveLength(2);
-    expect(email.html).toContain('src="cid:logo-light@dopafit.ru"');
+    expect(email.html.match(/<img /g)).toHaveLength(3);
+    expect(email.html).toContain('src="cid:logo@dopafit.ru"');
     expect(email.html).toContain('src="cid:logo-dark@dopafit.ru"');
+    expect(email.html).toContain('src="cid:logo-light@dopafit.ru"');
+    for (const logo of email.html.match(/<img[^>]+>/g) ?? []) {
+      expect(logo).not.toMatch(/background|border-radius/);
+    }
     const preheader = email.html.match(/<div class="email-preheader"[^>]*>(.*?)<\/div>/s)?.[1];
     expect(preheader).toBeTruthy();
     expect(preheader).not.toContain("123456");
   });
 
+  it("keeps blue as fallback and opts into black or white with color-scheme CSS", () => {
+    const { html } = renderVerificationEmail("login", "123456", 600);
+    const withoutStylesheet = html.replace(/<style>[\s\S]*?<\/style>/, "");
+    expect(withoutStylesheet).toMatch(
+      /<img class="email-logo-default"[^>]+display:block;[^>]+color:#006FFD/,
+    );
+    for (const theme of ["light", "dark"]) {
+      expect(withoutStylesheet).toContain(
+        `class="email-logo-${theme}" style="display:none; max-height:0; overflow:hidden; mso-hide:all;"`,
+      );
+      const themeStyles = html.match(
+        new RegExp(`@media \\(prefers-color-scheme: ${theme}\\) \\{([\\s\\S]*?)\\n {2}\\}`),
+      )?.[1];
+      expect(themeStyles).toContain(".email-logo-default { display: none !important; }");
+      expect(themeStyles).toContain(
+        `.email-logo-${theme} { display: block !important; max-height: 31px !important; overflow: visible !important; }`,
+      );
+    }
+    expect(withoutStylesheet).toContain("<!--[if !mso]><!-->");
+    const darkStyles = html.match(
+      /@media \(prefers-color-scheme: dark\) \{([\s\S]*?)\n {2}\}/,
+    )?.[1];
+    expect(darkStyles).toContain(".email-surface { background-color: #161412 !important; }");
+  });
   it("escapes dynamic content without splitting the code into separate digits", () => {
     const email = renderVerificationEmail("login", '<a href="x">&\'</a>', 60);
     expect(email.html).toContain("&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;");

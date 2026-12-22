@@ -1,15 +1,19 @@
 import { z } from "@hono/zod-openapi";
 import type { CalendarApplication } from "../application/calendar.js";
 import * as s from "./schemas.js";
-import { actor, id, number, time } from "./shared.js";
+import { actor, id, nullableString, number, time } from "./shared.js";
 import { endpoint, type Endpoint, type EndpointPolicy } from "../../../endpoint.js";
 
 /** The calendar belongs to a trainer: every operation can refuse a caller who is not one. */
 const calendarPolicy = {
   security: [{ HTTPBearer: [] }],
   tags: ["calendar"],
-  errors: [401, 403, 404, 422],
+  errors: [401, 403, 404, 409, 422],
 } satisfies EndpointPolicy;
+
+const eventVersion = z.object({
+  expected_updated_at: z.string().datetime({ offset: true }).optional(),
+});
 
 /**
  * The trainer's calendar of scheduled sessions.
@@ -58,16 +62,22 @@ export function calendarEndpoints(calendar: CalendarApplication): Endpoint[] {
       operationId: "calendar_update_event",
       summary: "Update Event",
       params: z.object({ event_id: z.string().uuid() }),
+      query: eventVersion,
       body: s.EventUpdateRequest,
       ok: s.EventOut,
       handler: async (input) => {
-        return calendar.update(actor(input), id(input, "event_id"), {
-          date: input.body.date,
-          program_id: input.body.program_id,
-          time: input.body.time == null ? input.body.time : time.parse(input.body.time),
-          status: input.body.status,
-          client_ids: input.body.client_ids,
-        });
+        return calendar.update(
+          actor(input),
+          id(input, "event_id"),
+          {
+            date: input.body.date,
+            program_id: input.body.program_id,
+            time: input.body.time == null ? input.body.time : time.parse(input.body.time),
+            status: input.body.status,
+            client_ids: input.body.client_ids,
+          },
+          nullableString(input.query.expected_updated_at) ?? undefined,
+        );
       },
     }),
     endpoint({
@@ -77,8 +87,14 @@ export function calendarEndpoints(calendar: CalendarApplication): Endpoint[] {
       operationId: "calendar_cancel_event",
       summary: "Cancel Event",
       params: z.object({ event_id: z.string().uuid() }),
+      query: eventVersion,
       status: 204,
-      handler: async (i) => calendar.cancel(actor(i), id(i, "event_id")),
+      handler: async (i) =>
+        calendar.cancel(
+          actor(i),
+          id(i, "event_id"),
+          nullableString(i.query.expected_updated_at) ?? undefined,
+        ),
     }),
   ];
 }

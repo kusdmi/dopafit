@@ -1,7 +1,16 @@
 packages:
   - backend
-  - e2e
-  - frontend
+  - mobile
+# Native libraries import React types from their own pnpm virtual-store paths.
+publicHoistPattern:
+  - '@types/react'
+# Keep Expo's build-time dependency graph on versions that pass the release audit.
+overrides:
+  '@expo/spawn-async>cross-spawn': '7.1.0'
+  '@react-native/debugger-shell>cross-spawn': '7.1.0'
+  '@expo/cli>ws': '8.23.0'
+  'minimatch@10>brace-expansion': '5.0.11'
+  'postcss>source-map-js': '1.2.2'
 onlyBuiltDependencies:
   - esbuild
   - sharp

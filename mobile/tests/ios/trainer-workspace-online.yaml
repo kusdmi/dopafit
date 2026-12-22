@@ -1,0 +1,98 @@
+appId: host.exp.Exponent
+---
+# Confirmed link and one current-month event for PAIR_TAG on the disposable API.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 25000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: coach-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Связи
+- extendedWaitUntil:
+    visible: Expo Athlete ${PAIR_TAG}
+    timeout: 15000
+- assertVisible: Мои клиенты
+- tapOn: Карточка клиента, Expo Athlete ${PAIR_TAG}
+- extendedWaitUntil:
+    visible: Expo Athlete ${PAIR_TAG}
+    timeout: 15000
+- assertVisible: Активен
+- scrollUntilVisible:
+    element: Нет завершённых тренировок за этот период.
+    direction: DOWN
+- scrollUntilVisible:
+    element: Назад
+    direction: UP
+- tapOn: Назад
+- tapOn: Календарь тренера
+- tapOn:
+    id: calendar-day-${TRAINER_EVENT_DATE}
+- assertVisible: '19:25'
+- tapOn: Детали
+- scrollUntilVisible:
+    element: 'Клиенты: Expo Athlete ${PAIR_TAG}'
+    direction: UP
+- tapOn: Закрыть
+- tapOn: Следующий месяц
+- assertVisible: Запланировано ещё 0
+- tapOn: Предыдущий месяц
+- tapOn:
+    id: calendar-day-${TRAINER_EVENT_DATE}
+- assertVisible: '19:25'
+- tapOn: Закрыть
+- tapOn: Назад
+- tapOn: Карточка клиента, Expo Athlete ${PAIR_TAG}
+- scrollUntilVisible:
+    element: Отвязать клиента
+    direction: DOWN
+- tapOn: Отвязать клиента
+- scrollUntilVisible:
+    element: Подтвердить разрыв
+    direction: DOWN
+- tapOn: Подтвердить разрыв
+- extendedWaitUntil:
+    visible: Связь завершена
+    timeout: 15000
+- assertNotVisible: Expo Athlete ${PAIR_TAG}
+- assertNotVisible: Назначить программу
+- tapOn: Назад
+- tapOn: Календарь тренера
+- tapOn:
+    id: calendar-day-${TRAINER_EVENT_DATE}
+- assertVisible: '19:25'
+- tapOn: Детали
+- scrollUntilVisible:
+    element: Данные участников недоступны.
+    direction: UP
+- assertNotVisible: 'Клиенты: Expo Athlete ${PAIR_TAG}'
+- tapOn: Закрыть
+- tapOn: Назад
+- tapOn:
+    id: nav-account
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: coach-${OTHER_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Связи
+- assertVisible: Пока нет клиентов
+- assertNotVisible: Expo Athlete ${PAIR_TAG}
+- tapOn: Календарь тренера
+- assertVisible: Запланировано ещё 0

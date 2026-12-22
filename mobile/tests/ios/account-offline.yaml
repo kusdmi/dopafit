@@ -1,0 +1,37 @@
+appId: host.exp.Exponent
+---
+# Stop only the isolated API (`workout-test-stack.sh api-off`); leave Metro running.
+- runFlow: restart-workout-mvp.yaml
+- tapOn: Назад
+- tapOn: Регистрация
+- tapOn:
+    id: account-name
+- inputText: Expo Offline Attempt
+- tapOn:
+    id: account-email
+- inputText: no-delivery-ios516@dopafit.dev
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: 'Не удалось связаться с сервером.*|Нет сети.*'
+    timeout: 18000
+- assertNotVisible: Подтвердите email
+- assertNotVisible: Мои программы
+- tapOn: Назад
+- tapOn: Войти
+- tapOn: Войти по паролю
+- scrollUntilVisible:
+    element: Забыли пароль?
+    direction: DOWN
+- tapOn: Забыли пароль?
+- tapOn:
+    id: account-email
+- inputText: no-delivery-ios516@dopafit.dev
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: 'Не удалось связаться с сервером.*|Нет сети.*'
+    timeout: 18000
+- assertNotVisible: Введите код
+- assertNotVisible: Открыть сохранённые данные
+- tapOn: Назад

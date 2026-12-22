@@ -3,6 +3,7 @@ import type {
   AccessPeriod,
   Actor,
   ClientCard,
+  Program,
   ProgramDraft,
   SessionDraft,
 } from "./models/index.js";
@@ -50,11 +51,40 @@ export function validateProgram(program: ProgramDraft): void {
     }
     for (const slot of day.slots) {
       const orders = slot.exercises.map((e) => e.variant_order);
+      if (
+        slot.kind === "drop_set" &&
+        (orders.length !== 2 ||
+          !orders.includes(1) ||
+          slot.exercises[0]?.sets !== slot.exercises[1]?.sets)
+      )
+        fail("validation_error", "A drop set requires two ordered exercises with equal sets");
       if (orders.filter((o) => o === 0).length !== 1 || new Set(orders).size !== orders.length)
         fail("validation_error", "A slot must have exactly one primary and unique variants");
       for (const e of slot.exercises)
         if ((e.exercise_id === null) === (e.custom_name === null))
           fail("validation_error", "Exactly one of exercise_id or custom_name must be set");
+    }
+  }
+}
+export function validateProgramUpdate(current: Program, draft: ProgramDraft): void {
+  const savedSlots = new Map(
+    current.days.flatMap((day) => day.slots.map((slot) => [slot.id, slot] as const)),
+  );
+  for (const slot of draft.days.flatMap((day) => day.slots)) {
+    const saved = slot.id ? savedSlots.get(slot.id) : undefined;
+    if (!saved || saved.deleted_at) continue;
+    if (saved.kind !== (slot.kind ?? "exercise"))
+      fail("validation_error", "A saved slot cannot change type");
+    if (saved.kind !== "drop_set") continue;
+    for (const exercise of slot.exercises) {
+      const previous = saved.exercises.find((item) => item.id === exercise.id);
+      if (
+        previous &&
+        (previous.exercise_id !== exercise.exercise_id ||
+          previous.custom_name !== exercise.custom_name ||
+          previous.variant_order !== exercise.variant_order)
+      )
+        fail("validation_error", "Replacement exercises require a new id");
     }
   }
 }

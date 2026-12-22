@@ -14,7 +14,11 @@ async function target(r: Repositories, actor: M.Actor, client: string | null) {
   if (!client)
     return { self_user_id: actor.id, trainer_client_id: null, measurement_user: actor.id };
   const card = requireCard(actor, await r.clients.get(client), true);
-  return { self_user_id: card.user_id, trainer_client_id: card.id, measurement_user: card.user_id };
+  return {
+    self_user_id: card.user_id,
+    trainer_client_id: card.id,
+    measurement_user: card.user_id ?? card.id,
+  };
 }
 export class AnalyticsApplication {
   constructor(
@@ -168,7 +172,12 @@ export class AnalyticsApplication {
           };
         }),
       );
-      return { parameters, range };
+      return {
+        parameters: owner.self_user_id
+          ? parameters
+          : parameters.filter((series) => series.points.length > 0),
+        range,
+      };
     });
   }
   available(actor: M.Actor, client: string | null) {

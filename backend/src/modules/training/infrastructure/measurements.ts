@@ -3,7 +3,9 @@ import type { MeasurementRepository } from "../domain/ports.js";
 import * as M from "../domain/models/index.js";
 import { insert, one, rows, update, type Executor } from "./sql.js";
 
-const projection = sql`m.id,m.user_id,m.date,m.updated_at,m.custom_values,${sql.join(
+const subject = (id: string) =>
+  sql`(m.user_id=${id} or (m.user_id is null and m.trainer_client_id=${id}))`;
+const projection = sql`m.id,m.user_id,m.trainer_client_id,m.date,m.updated_at,m.custom_values,${sql.join(
   M.measurementFields.map(
     (f) => sql`${sql.identifier("m")}.${sql.identifier(f)}::float8 ${sql.identifier(f)}`,
   ),
@@ -27,11 +29,11 @@ export class PgMeasurementRepository implements MeasurementRepository {
             sql`coalesce(bool_or(${sql.identifier(f)} is not null),false) ${sql.identifier(f)}`,
         ),
         sql`,`,
-      )} from measurements where user_id=${user}`,
+      )} from measurements m where ${subject(user)}`,
     );
     const slots = await rows<{ slot: number }>(
       this.db,
-      sql`select distinct (v->>'slot')::int slot from measurements m cross join lateral jsonb_array_elements(m.custom_values) v where m.user_id=${user} and v->>'value' is not null order by slot`,
+      sql`select distinct (v->>'slot')::int slot from measurements m cross join lateral jsonb_array_elements(m.custom_values) v where ${subject(user)} and v->>'value' is not null order by slot`,
     );
     return {
       parameters: M.measurementFields.filter((f) => flags?.[f]),
@@ -47,11 +49,11 @@ export class PgMeasurementRepository implements MeasurementRepository {
   byDate(user: string, date: string) {
     return one<M.Measurement>(
       this.db,
-      sql`select ${projection} from measurements m where user_id=${user} and date=${date}`,
+      sql`select ${projection} from measurements m where ${subject(user)} and date=${date}`,
     );
   }
   async list(user: string, _card: string | null, limit: number, offset: number) {
-    const predicate = sql`m.user_id=${user}`;
+    const predicate = subject(user);
     const items = await rows<M.Measurement>(
       this.db,
       sql`select ${projection} from measurements m where ${predicate} order by m.date desc,m.id limit ${limit} offset ${offset}`,
@@ -62,12 +64,13 @@ export class PgMeasurementRepository implements MeasurementRepository {
     ))!.count;
     return { items, total };
   }
-  create(user: string, input: M.MeasurementDraft) {
+  create(user: string | null, input: M.MeasurementDraft, creator?: string, card?: string) {
     return insert(this.db, "measurements", {
       ...values(input),
       id: input.id ?? crypto.randomUUID(),
       user_id: user,
-      created_by_user_id: user,
+      created_by_user_id: creator ?? user,
+      trainer_client_id: card ?? null,
     });
   }
   async update(id: string, input: M.MeasurementDraft) {
@@ -76,11 +79,18 @@ export class PgMeasurementRepository implements MeasurementRepository {
   async remove(id: string) {
     await this.db.execute(sql`delete from measurements where id=${id}`);
   }
-  fields(user: string) {
-    return rows<M.CustomField>(
+  async fields(user: string) {
+    const configured = await rows<M.CustomField>(
       this.db,
       sql`select slot,name,unit from custom_measurement_fields where user_id=${user} order by slot`,
     );
+    const recorded = await rows<M.CustomField>(
+      this.db,
+      sql`select distinct on ((v->>'slot')::int) (v->>'slot')::int slot,v->>'name' name,v->>'unit' unit
+      from measurements m cross join lateral jsonb_array_elements(m.custom_values) v
+      where ${subject(user)} order by (v->>'slot')::int,m.date desc,m.updated_at desc,m.id`,
+    );
+    return [...configured, ...recorded.filter((v) => !configured.some((f) => f.slot === v.slot))];
   }
   async setField(user: string, input: M.CustomField) {
     await insert(
@@ -122,7 +132,7 @@ export class PgMeasurementRepository implements MeasurementRepository {
     from: string,
     to: string,
   ) {
-    const predicate = sql`m.user_id=${user} and m.date>=${from} and m.date<=${to}`;
+    const predicate = sql`${subject(user)} and m.date>=${from} and m.date<=${to}`;
     if (typeof field === "number") {
       const entries = await rows<{ date: string; custom_values: M.CustomValue[] }>(
         this.db,

@@ -1,0 +1,85 @@
+appId: host.exp.Exponent
+---
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: ${EDITOR_CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Создать программу
+- tapOn:
+    id: editor-name
+- inputText: Editor iOS
+- pressKey: Enter
+- tapOn: Добавить день
+- tapOn:
+    id: editor-day-name
+- eraseText: 6
+- inputText: Initial day
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Добавить упражнение
+    direction: DOWN
+- tapOn: Добавить упражнение
+- tapOn: Выбрать упражнение
+- extendedWaitUntil:
+    visible:
+      id: 'editor-pick-${EDITOR_EXERCISE_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'editor-pick-${EDITOR_EXERCISE_ID}'
+- scrollUntilVisible:
+    element: Сохранить программу
+    direction: DOWN
+- tapOn: Сохранить программу
+- extendedWaitUntil:
+    visible:
+      id: editor-saved
+    timeout: 20000
+- scrollUntilVisible:
+    element: К моим программам
+    direction: DOWN
+- tapOn: К моим программам
+- extendedWaitUntil:
+    visible: Editor iOS
+    timeout: 15000
+- tapOn: Редактировать
+- extendedWaitUntil:
+    visible:
+      id: editor-day-name
+    timeout: 15000
+- tapOn:
+    id: editor-day-name
+- eraseText: 11
+- inputText: Updated day
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Сохранить программу
+    direction: DOWN
+- tapOn: Сохранить программу
+- extendedWaitUntil:
+    visible:
+      id: editor-saved
+    timeout: 20000
+- scrollUntilVisible:
+    element: Скачать актуальную версию
+    direction: DOWN
+- tapOn: Скачать актуальную версию
+- extendedWaitUntil:
+    visible: Открыть скачанную программу
+    timeout: 20000
+- tapOn: Открыть скачанную программу
+- assertVisible: Локальный допуск действует
+- assertVisible: 'Updated day · 1 упр.'

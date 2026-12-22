@@ -12,14 +12,14 @@ export class PgProgramRepository implements ProgramRepository {
       sql`select p.id,p.owner_id,p.assigned_by,p.name,p.kind,p.updated_at,p.for_trainer_client_id,coalesce(up.full_name,m.display_name) for_client_name,
       (select count(*)::int from program_days d where d.program_id=p.id and d.deleted_at is null) day_count,
       (select count(*)::int from program_slot_exercises v join program_slots s on s.id=v.slot_id join program_days d on d.id=s.day_id where d.program_id=p.id and d.deleted_at is null and s.deleted_at is null and v.deleted_at is null and v.variant_order=0) exercise_count
-      from programs p left join trainer_clients c on c.id=p.for_trainer_client_id left join user_profiles up on up.user_id=c.user_id left join managed_clients m on m.id=c.managed_client_id
+      from programs p left join trainer_clients c on c.id=p.for_trainer_client_id left join user_profiles up on up.user_id=c.user_id and c.status='active' left join managed_clients m on m.id=c.managed_client_id
       where p.deleted_at is null and ${standard === true ? sql`p.owner_id is null` : standard === false ? sql`p.owner_id=${user}` : sql`(p.owner_id is null or p.owner_id=${user})`} order by p.updated_at desc,p.id`,
     );
   }
   async get(id: string) {
     const program = await one<M.Program>(
       this.db,
-      sql`select p.*,coalesce(up.full_name,m.display_name) for_client_name,author.full_name source_author_name from programs p left join trainer_clients c on c.id=p.for_trainer_client_id left join user_profiles up on up.user_id=c.user_id left join managed_clients m on m.id=c.managed_client_id left join programs source on source.id=p.source_program_id left join user_profiles author on author.user_id=source.owner_id where p.id=${id}`,
+      sql`select p.*,coalesce(up.full_name,m.display_name) for_client_name,author.full_name source_author_name from programs p left join trainer_clients c on c.id=p.for_trainer_client_id left join user_profiles up on up.user_id=c.user_id and c.status='active' left join managed_clients m on m.id=c.managed_client_id left join programs source on source.id=p.source_program_id left join user_profiles author on author.user_id=source.owner_id where p.id=${id}`,
     );
     if (!program) return null;
     const days = await rows<M.ProgramDay>(
@@ -90,7 +90,7 @@ export class PgProgramRepository implements ProgramRepository {
             for (const variant of prior.exercises.filter(
               (v) => !v.deleted_at && !slot.exercises.some((n) => n.id === v.id),
             ))
-              await this.dropVariant(variant, now);
+              await this.dropVariant(variant, now, prior.kind === "drop_set");
         }
       }
       await this.writeDay(id, day, existing);
@@ -110,8 +110,15 @@ export class PgProgramRepository implements ProgramRepository {
     for (const slot of input.slots) {
       const sid = slot.id ?? crypto.randomUUID();
       const prior = old?.slots.find((s) => s.id === sid && !s.deleted_at);
+      const kind = slot.kind ?? "exercise";
       if (prior) await update(this.db, "program_slots", sid, { position: slot.position });
-      else await insert(this.db, "program_slots", { id: sid, day_id: id, position: slot.position });
+      else
+        await insert(this.db, "program_slots", {
+          id: sid,
+          day_id: id,
+          position: slot.position,
+          kind,
+        });
       for (const variant of slot.exercises) {
         const vid = variant.id ?? crypto.randomUUID();
         const data = {
@@ -127,8 +134,9 @@ export class PgProgramRepository implements ProgramRepository {
       }
     }
   }
-  private async dropVariant(v: M.Variant, now: string) {
+  private async dropVariant(v: M.Variant, now: string, keep = false) {
     const pinned =
+      keep ||
       v.deleted_at ||
       (await one(
         this.db,
@@ -138,7 +146,7 @@ export class PgProgramRepository implements ProgramRepository {
     else await this.db.execute(sql`delete from program_slot_exercises where id=${v.id}`);
   }
   private async dropSlot(s: M.ProgramSlot, now: string) {
-    for (const v of s.exercises) await this.dropVariant(v, now);
+    for (const v of s.exercises) await this.dropVariant(v, now, s.kind === "drop_set");
     const pinned =
       s.deleted_at ||
       (await one(

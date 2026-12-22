@@ -1,5 +1,5 @@
 import type { AuthApplication } from "../application/service.js";
-import type { User } from "../domain/ports.js";
+import type { Profile, User } from "../domain/ports.js";
 import * as s from "./schemas.js";
 import {
   endpoint,
@@ -35,6 +35,11 @@ const authOut = <T extends { user: User; tokens: unknown }>(result: T) => ({
 const meOut = <T extends { user: User; profile: unknown }>(result: T) => ({
   ...result,
   user: userOut(result.user),
+});
+const meWithOnboardingOut = (result: { user: User; profile: Profile }) => ({
+  user: userOut(result.user),
+  profile: result.profile,
+  onboarding_completed: result.user.onboarding_completed,
 });
 const done = () => ({ ok: true });
 
@@ -86,10 +91,13 @@ export function authEndpoints(application: AuthApplication, captchaSiteKey?: str
       method: "post",
       path: "/api/v1/auth/login",
       operationId: "auth_login",
-      summary: "Login",
+      summary: "Login with password; two-factor accounts receive a code challenge",
       body: s.LoginRequest,
-      ok: s.AuthResponse,
-      handler: async (input) => authOut(await application.login(input.body, input.ip)),
+      ok: s.LoginResponse,
+      handler: async (input) => {
+        const result = await application.login(input.body, input.ip);
+        return "tokens" in result ? authOut(result) : result;
+      },
     }),
     endpoint({
       ...anonymous,
@@ -102,7 +110,7 @@ export function authEndpoints(application: AuthApplication, captchaSiteKey?: str
       handler: async (input) => application.loginRequestCode(input.body, input.ip),
     }),
     endpoint({
-      ...anonymous,
+      ...anonymousAuthenticating,
       method: "post",
       path: "/api/v1/auth/login/verify-code",
       operationId: "auth_login_verify_code",
@@ -223,8 +231,8 @@ export function authEndpoints(application: AuthApplication, captchaSiteKey?: str
       path: "/api/v1/users/me",
       operationId: "users_get_me",
       summary: "Get Me",
-      ok: s.MeOut,
-      handler: async (input) => meOut(await application.getMe(requireUserId(input))),
+      ok: s.MeWithOnboardingOut,
+      handler: async (input) => meWithOnboardingOut(await application.getMe(requireUserId(input))),
     }),
     endpoint({
       ...me,
@@ -346,9 +354,9 @@ export function authEndpoints(application: AuthApplication, captchaSiteKey?: str
       operationId: "users_complete_onboarding",
       summary: "Complete Onboarding",
       body: s.OnboardingRequest,
-      ok: s.MeOut,
+      ok: s.MeWithOnboardingOut,
       handler: async (input) =>
-        meOut(await application.completeOnboarding(requireUserId(input), input.body)),
+        meWithOnboardingOut(await application.completeOnboarding(requireUserId(input), input.body)),
     }),
     endpoint({
       ...me,

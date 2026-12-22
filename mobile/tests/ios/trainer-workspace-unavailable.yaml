@@ -1,0 +1,16 @@
+appId: host.exp.Exponent
+---
+# Run after trainer-workspace-online.yaml with api-off (Metro remains reachable).
+- runFlow: restart-workout-mvp.yaml
+# Expo Go can drop the deep link while the project JS is cold. Send it to the mounted router.
+- openLink: 'exp://127.0.0.1:4202/--/workout/trainer-calendar'
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 40000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Для просмотра календаря подтвердите вход.
+    timeout: 20000
+- assertVisible: Календарь
+- assertNotVisible: Записать клиента
+- assertNotVisible: '19:25'

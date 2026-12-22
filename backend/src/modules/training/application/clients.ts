@@ -29,6 +29,14 @@ interface CardDetail extends CardSummary {
   note: string | null;
 }
 
+const revokedLink = (card: ClientCard) => card.user_id !== null && card.status === "unlinked";
+
+function requireReadableCard(actor: Actor, card: ClientCard | null): ClientCard {
+  const owned = requireCard(actor, card);
+  if (revokedLink(owned)) return fail("not_found", "Client not found");
+  return owned;
+}
+
 /**
  * The card as the API returns it. `detail` adds the two fields only a trainer's own view
  * carries; the overloads state that, so a caller that asks for the detail view is typed as
@@ -52,20 +60,23 @@ function cardView(card: ClientCard, detail = false): CardSummary | CardDetail {
     injuries,
     note,
   } = card;
+  const revoked = revokedLink(card);
+  const hideProfile = user_id !== null && status !== "active";
+  // Keep the trainer's relationship record, not a live view of an inactive client's account.
   const summary: CardSummary = {
     id,
-    client_user_id: user_id,
-    display_name,
-    full_name,
-    phone,
+    client_user_id: revoked ? null : user_id,
+    display_name: hideProfile ? "Клиент" : display_name,
+    full_name: hideProfile ? null : full_name,
+    phone: hideProfile ? null : phone,
     status,
     start_date,
     end_date,
-    workout_count,
-    last_activity_at,
-    has_injuries: !!injuries?.trim(),
+    workout_count: hideProfile ? 0 : workout_count,
+    last_activity_at: hideProfile ? null : last_activity_at,
+    has_injuries: !hideProfile && !!injuries?.trim(),
   };
-  return detail ? { ...summary, injuries, note } : summary;
+  return detail ? { ...summary, injuries: hideProfile ? null : injuries, note } : summary;
 }
 /** A link request as `LinkRequestOut` documents it. */
 interface RequestView {
@@ -83,7 +94,8 @@ async function requestView(
 ): Promise<RequestView> {
   const outgoing = request.from_user_id === user.id;
   const otherId = outgoing ? request.to_user_id : request.from_user_id;
-  const other = await repo.clients.account(otherId);
+  // Neither a historical request nor a new invitation reopens a revoked profile.
+  const other = await repo.clients.account(otherId, user.role === "trainer" ? user.id : undefined);
   if (!other) return fail("not_found", "User not found");
   return {
     id: request.id,
@@ -101,14 +113,14 @@ export class ClientApplication {
   list(actor: Actor) {
     requireTrainer(actor);
     return this.uow.run([], async (r) => {
-      const cards = await r.clients.list(actor.id);
+      const items = (await r.clients.list(actor.id)).map((c) => cardView(c));
       return {
         stats: {
-          total: cards.length,
-          active: cards.filter((c) => c.status === "active").length,
-          workouts: cards.reduce((sum, c) => sum + c.workout_count, 0),
+          total: items.length,
+          active: items.filter((c) => c.status === "active").length,
+          workouts: items.reduce((sum, c) => sum + c.workout_count, 0),
         },
-        items: cards.map((c) => cardView(c)),
+        items,
       };
     });
   }
@@ -138,7 +150,7 @@ export class ClientApplication {
   get(actor: Actor, id: string) {
     requireTrainer(actor);
     return this.uow.run([], async (r) =>
-      cardView(requireCard(actor, await r.clients.get(id)), true),
+      cardView(requireReadableCard(actor, await r.clients.get(id)), true),
     );
   }
   update(actor: Actor, id: string, input: ClientChanges) {
@@ -154,7 +166,7 @@ export class ClientApplication {
   note(actor: Actor, id: string, note: string | null) {
     requireTrainer(actor);
     return this.uow.run([`entitlements:${actor.id}`, `card:${id}`], async (r) => {
-      const card = requireCard(actor, await r.clients.get(id));
+      const card = requireReadableCard(actor, await r.clients.get(id));
       await r.access?.client(actor.id, !!card.user_id, id);
       if (note !== null) await r.clients.setNote(id, note);
       return cardView((await r.clients.get(id))!, true);
@@ -283,6 +295,7 @@ export class ClientApplication {
     return this.uow.run(
       [
         `entitlements:${trainerId}`,
+        `measurements:${fromAccount?.role === "client" ? snapshot.from_user_id : snapshot.to_user_id}`,
         `request:${id}`,
         `pair:${[snapshot.from_user_id, snapshot.to_user_id].sort().join(":")}`,
       ],

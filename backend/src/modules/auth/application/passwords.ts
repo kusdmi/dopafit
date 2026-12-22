@@ -6,8 +6,8 @@ import { AuthCore, type SendInput } from "./core.js";
 /**
  * Passwords: resetting a forgotten one through a verification code, and changing a known one.
  *
- * Both paths revoke every existing session afterwards, so a password that may have leaked
- * cannot keep a stolen refresh token alive.
+ * Both paths update the credential, invalidate access JWTs and revoke refresh tokens in one
+ * transaction, holding the account row lock shared with session issuance.
  */
 export class AuthPasswords {
   constructor(private readonly core: AuthCore) {}
@@ -81,9 +81,12 @@ export class AuthPasswords {
         reason: "invalid_verification_token",
       });
     await this.core.run(async (repo) => {
+      const user = await repo.getByContact(payload.contact as string, true);
       const challenge = await repo.getCode(payload.challenge_id as string);
       if (
+        !user?.is_active ||
         !challenge ||
+        challenge.user_id !== user.id ||
         challenge.contact !== payload.contact ||
         challenge.purpose !== "password_reset" ||
         !challenge.used_at ||
@@ -92,11 +95,8 @@ export class AuthPasswords {
         throw new AppError("unauthorized", "Invalid or expired verification token", {
           reason: "invalid_verification_token",
         });
-      const user = await repo.getByContact(challenge.contact);
-      if (!user) throw new AppError("not_found", "User not found");
       await repo.deleteCode(challenge.id);
-      user.password_hash = await this.core.security.hashPassword(data.new_password);
-      await repo.saveUser(user);
+      await repo.replacePassword(user.id, await this.core.security.hashPassword(data.new_password));
       await repo.revokeSessions(user.id, this.core.now());
     });
   }
@@ -118,8 +118,7 @@ export class AuthPasswords {
           reason: "invalid_password",
         });
       validatePassword(data.new_password);
-      user.password_hash = await this.core.security.hashPassword(data.new_password);
-      await repo.saveUser(user);
+      await repo.replacePassword(id, await this.core.security.hashPassword(data.new_password));
       await repo.revokeSessions(id, this.core.now());
     });
   }

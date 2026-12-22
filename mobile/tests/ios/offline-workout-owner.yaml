@@ -1,0 +1,19 @@
+appId: host.exp.Exponent
+---
+# After offline-workout-confirm, with a different fixture account.
+- assertVisible: '.*acked · подтверждено сервером.*'
+- tapOn: 'Выйти'
+- assertNotVisible:
+    id: pilot-history
+- tapOn: 'Тестовый аккаунт'
+- inputText: ${OTHER_CONTACT}
+- tapOn: 'Пароль'
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- tapOn: 'Войти'
+- extendedWaitUntil:
+    visible: 'В сети'
+    timeout: 25000
+- tapOn: 'Локальная история'
+- assertVisible: 'Нет завершённых тренировок.'
+- assertNotVisible:
+    id: pilot-active

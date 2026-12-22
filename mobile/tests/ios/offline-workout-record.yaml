@@ -1,0 +1,41 @@
+appId: host.exp.Exponent
+---
+# Run with the disposable API stopped; Metro remains available.
+- runFlow: restart-offline-workout.yaml
+- tapOn: 'Открыть сохранённые данные'
+- scrollUntilVisible:
+    element:
+      id: 'program-open-${PILOT_PROGRAM_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'program-open-${PILOT_PROGRAM_ID}'
+- scrollUntilVisible:
+    element:
+      text: 'Начать локально'
+    direction: UP
+- tapOn: 'Начать локально'
+- extendedWaitUntil:
+    visible:
+      id: pilot-active
+    timeout: 15000
+- tapOn: 'Выбрать: Alternative'
+- scrollUntilVisible:
+    element:
+      id: 'pilot-reps-${PILOT_SLOT_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'pilot-reps-${PILOT_SLOT_ID}'
+- inputText: '7'
+- tapOn: 'Готово'
+- tapOn:
+    id: 'pilot-weight-${PILOT_SLOT_ID}'
+- inputText: '12'
+- scrollUntilVisible:
+    element:
+      id: 'pilot-record-${PILOT_SLOT_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'pilot-record-${PILOT_SLOT_ID}'
+- extendedWaitUntil:
+    visible: 'Alternative: 7 × 12 кг'
+    timeout: 10000

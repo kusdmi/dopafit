@@ -140,7 +140,14 @@ export class AuthCore {
     data: SendInput,
   ): Promise<void> {
     await this.verifyCaptcha(data, ip);
-
+    await this.guardSendLimits(repo, contact, purpose, ip);
+  }
+  async guardSendLimits(
+    repo: AuthRepository,
+    contact: string,
+    purpose: Purpose,
+    ip: string | null,
+  ): Promise<void> {
     const now = this.now();
     const dayAgo = new Date(now.getTime() - DAY_MS);
     const hourAgo = new Date(now.getTime() - HOUR_MS);
@@ -273,7 +280,7 @@ export class AuthCore {
     return record;
   }
 
-  /** Issues an access/refresh pair, storing only the hash of the refresh token. */
+  /** Issues a pair under the account row lock (or in the transaction inserting the account). */
   async pair(repo: AuthRepository, user: User): Promise<TokenPair> {
     const refresh_token = this.security.randomToken();
     await repo.addRefresh({
@@ -289,7 +296,7 @@ export class AuthCore {
     return {
       access_token: await this.security.sign(
         "access",
-        { sub: user.id, role: user.role },
+        { sub: user.id, role: user.role, ver: user.auth_version },
         this.config.accessTokenTtlSeconds ?? DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
       ),
       refresh_token,

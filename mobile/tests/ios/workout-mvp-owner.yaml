@@ -1,0 +1,21 @@
+appId: host.exp.Exponent
+---
+# Run after workout-mvp-confirm.yaml logged out of the owner of a completed workout.
+- runFlow: restart-workout-mvp.yaml
+- assertVisible: Вход по паролю
+- assertNotVisible: Открыть сохранённые данные
+- tapOn:
+    id: mvp-contact
+- inputText: password-ios510@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- assertNotVisible: 'MVP: силовая'
+- tapOn:
+    id: nav-history
+- assertVisible: Нет завершённых тренировок
+- assertNotVisible: 'Подтверждено сервером.*'
+- tapOn: Выйти

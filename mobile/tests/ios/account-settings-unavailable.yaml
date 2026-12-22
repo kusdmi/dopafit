@@ -1,0 +1,22 @@
+appId: host.exp.Exponent
+---
+# Run after the online flow with isolated api-off. Expo Go still loads its JS from Metro.
+- runFlow: restart-workout-mvp.yaml
+- openLink: 'exp://127.0.0.1:4202/--/workout/account'
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 40000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Данные доступны после подтверждения сессии.
+    timeout: 20000
+- assertNotVisible: Мои клиенты
+- assertNotVisible: Мой тренер
+- tapOn: Личные данные
+- assertNotVisible:
+    id: profile-first_name
+- assertNotVisible: Изменить пароль
+- tapOn: Назад
+- tapOn: Пуш-уведомления
+- assertNotVisible:
+    id: notification-workout_reminders

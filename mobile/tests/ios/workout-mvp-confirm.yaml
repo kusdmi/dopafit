@@ -1,0 +1,15 @@
+appId: host.exp.Exponent
+---
+# Start after workout-mvp-resume.yaml and restoring the disposable API.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 25000
+- tapOn:
+    id: nav-history
+- extendedWaitUntil:
+    visible: 'Подтверждено сервером · №.*'
+    timeout: 25000
+- tapOn: Выйти
+- assertVisible: Вход по паролю
+- assertNotVisible: 'Подтверждено сервером.*'

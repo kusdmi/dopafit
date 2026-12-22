@@ -1,0 +1,23 @@
+appId: host.exp.Exponent
+---
+# API on. Supply WORKOUT_TEST_PASSWORD and a personal WORKOUT_PROGRAM_ID for the seeded test account.
+- runFlow: restart-auth-screen.yaml
+- runFlow:
+    when:
+      visible: Sign out
+    commands:
+      - tapOn: Sign out
+- tapOn: Test account
+- inputText: 'client@dopafit.dev'
+- tapOn: Test password
+- inputText: '${WORKOUT_TEST_PASSWORD}'
+- tapOn: Sign in
+- extendedWaitUntil:
+    visible: 'Онлайн: серверная сессия подтверждена'
+    timeout: 20000
+- tapOn: Personal program UUID
+- inputText: '${WORKOUT_PROGRAM_ID}'
+- tapOn: Start test workout
+- extendedWaitUntil:
+    visible: Finish locally
+    timeout: 20000

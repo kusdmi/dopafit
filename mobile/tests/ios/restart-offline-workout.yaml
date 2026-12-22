@@ -1,0 +1,15 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4202/--/offline-workout-test'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|Только личные программы локального API.*'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Офлайн-тренировка \(dev\)'
+- extendedWaitUntil:
+    visible: 'Только личные программы локального API.*'
+    timeout: 20000

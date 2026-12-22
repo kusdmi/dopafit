@@ -1,0 +1,169 @@
+appId: host.exp.Exponent
+---
+# Fresh seed-trainer-client-test.sh tag; trainer owns a program named by COACH_PROGRAM.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 25000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: coach-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Связи
+- extendedWaitUntil:
+    visible: Мои клиенты
+    timeout: 15000
+- assertVisible: Пока нет клиентов
+- tapOn: Добавить клиента
+- scrollUntilVisible:
+    element:
+      id: connection-contact
+    direction: DOWN
+- tapOn:
+    id: connection-contact
+- inputText: athlete-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- tapOn: Отправить запрос
+- scrollUntilVisible:
+    element: Запросы
+    direction: UP
+- tapOn: Запросы
+- scrollUntilVisible:
+    element: Ожидает ответа
+    direction: DOWN
+- tapOn:
+    id: nav-account
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: athlete-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Связи
+- scrollUntilVisible:
+    element: Принять
+    direction: DOWN
+- tapOn: Принять
+- scrollUntilVisible:
+    element: Ваш тренер
+    direction: UP
+- tapOn:
+    id: nav-account
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: coach-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Связи
+- extendedWaitUntil:
+    visible: Expo Athlete ${PAIR_TAG}
+    timeout: 15000
+- tapOn: Карточка клиента, Expo Athlete ${PAIR_TAG}
+- scrollUntilVisible:
+    element: Назначить программу
+    direction: DOWN
+- tapOn: Назначить программу
+- scrollUntilVisible:
+    element: ${COACH_PROGRAM}
+    direction: DOWN
+- tapOn: ${COACH_PROGRAM}
+- scrollUntilVisible:
+    element: Назначить копию
+    direction: DOWN
+- tapOn: Назначить копию
+- scrollUntilVisible:
+    element: 'Программа назначена:.*'
+    direction: UP
+- tapOn:
+    id: nav-account
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: athlete-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Полученные
+- extendedWaitUntil:
+    visible: ${COACH_PROGRAM}
+    timeout: 15000
+- tapOn: Открыть полученную программу
+- extendedWaitUntil:
+    visible: 'Автор исходной программы: Expo Coach ${PAIR_TAG}'
+    timeout: 15000
+- scrollUntilVisible:
+    element: Скачать копию
+    direction: DOWN
+- tapOn: Скачать копию
+- scrollUntilVisible:
+    element:
+      id: received-downloaded
+    direction: UP
+- assertVisible: Локальный допуск действует
+- scrollUntilVisible:
+    element: Связи
+    direction: UP
+- tapOn: Связи
+- scrollUntilVisible:
+    element: Отвязаться от тренера
+    direction: DOWN
+- tapOn: Отвязаться от тренера
+- tapOn: Подтвердить разрыв
+- scrollUntilVisible:
+    element: Нет активной связи с тренером.
+    direction: UP
+- tapOn:
+    id: nav-account
+- tapOn: Полученные
+- tapOn: Открыть полученную программу
+- extendedWaitUntil:
+    visible: Локальный допуск действует
+    timeout: 15000
+- scrollUntilVisible:
+    element: Начать тренировку
+    direction: DOWN
+- tapOn: Начать тренировку
+- extendedWaitUntil:
+    visible: АКТИВНАЯ ТРЕНИРОВКА
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'mvp-reps-.*'
+    direction: DOWN
+- tapOn:
+    id: 'mvp-reps-.*'
+- inputText: '8'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-weight-.*'
+- inputText: '12'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-record-.*'
+- scrollUntilVisible:
+    element:
+      text: '1. 8 повт. × 12 кг'
+    direction: UP
+- assertVisible: '1. 8 повт. × 12 кг'

@@ -1,0 +1,44 @@
+appId: host.exp.Exponent
+---
+# Kill/relaunch after trainer-client-online, with Metro running and API stopped.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 25000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- tapOn: Продолжить тренировку
+- assertVisible: 'Локально: 1 подх. · 8 повт.*'
+- scrollUntilVisible:
+    element: '1. 8 повт. × 12 кг'
+    direction: DOWN
+- scrollUntilVisible:
+    element: Завершить тренировку
+    direction: DOWN
+- tapOn: Завершить тренировку
+- scrollUntilVisible:
+    element: Завершить с записанными подходами
+    direction: DOWN
+- tapOn: Завершить с записанными подходами
+- extendedWaitUntil:
+    visible: Ожидает отправки
+    timeout: 15000
+- assertVisible: История тренировок
+# Check the completed record and pending delivery after a second offline kill/relaunch.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 25000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 15000
+- assertNotVisible: Продолжить тренировку
+- tapOn:
+    id: nav-history
+- extendedWaitUntil:
+    visible: Ожидает отправки
+    timeout: 15000
+- assertVisible: '1 подх. · 8 повт. · 96 кг × повт.'

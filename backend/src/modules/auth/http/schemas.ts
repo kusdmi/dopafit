@@ -148,8 +148,22 @@ export const LoginCodeRequest = z
 export const LoginCodeResponse = z
   .object({ expires_in_seconds: z.number().int() })
   .openapi("LoginCodeResponse");
+export const PasswordLoginChallenge = z
+  .object({
+    two_factor_required: z.literal(true),
+    challenge_token: z.string(),
+    expires_in_seconds: z.number().int(),
+  })
+  .openapi("PasswordLoginChallenge");
+export const LoginResponse = z
+  .union([AuthResponse, PasswordLoginChallenge])
+  .openapi("LoginResponse");
 export const LoginCodeVerifyRequest = z
-  .object({ code: z.string().min(4).max(6), contact: z.string() })
+  .object({
+    code: z.string().min(4).max(6),
+    contact: z.string(),
+    challenge_token: z.string().nullable().optional(),
+  })
   .openapi("LoginCodeVerifyRequest");
 export const LoginCodeVerifyResponse = z
   .object({
@@ -184,6 +198,13 @@ export const ProfileOut = z
   })
   .openapi("ProfileOut");
 export const MeOut = z.object({ profile: ProfileOut, user: UserOut }).openapi("MeOut");
+export const MeWithOnboardingOut = MeOut.extend({
+  onboarding_completed: z
+    .boolean()
+    .describe(
+      "Initial setup is complete or waived for accounts that existed before onboarding tracking was introduced.",
+    ),
+}).openapi("MeWithOnboardingOut");
 export const OnboardingRequest = z
   .object({
     birth_date: z

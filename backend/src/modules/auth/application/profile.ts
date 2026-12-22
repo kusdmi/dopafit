@@ -86,6 +86,9 @@ export class AuthProfile {
     return this.core.run(async (repo) => {
       const user = await this.core.current(repo, id);
       const profile = await this.core.ensureProfile(repo, id);
+      // current() holds the user row lock. A retry (even on another UTC day)
+      // must not overwrite the profile or write a second baseline measurement.
+      if (user.onboarding_completed) return { user, profile };
       profile.gender = data.gender;
       profile.birth_date = data.birth_date;
       profile.clients_per_month = data.clients_per_month ?? null;
@@ -96,7 +99,8 @@ export class AuthProfile {
         data.height,
         data.weight,
       );
-      return { user, profile };
+      await repo.markOnboardingCompleted(id);
+      return { user: { ...user, onboarding_completed: true }, profile };
     });
   }
   async getSettings(id: string): Promise<Settings> {

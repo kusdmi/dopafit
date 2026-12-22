@@ -1,0 +1,13 @@
+appId: host.exp.Exponent
+---
+# Start with one active fixture workout, then use api-off (keep Metro running).
+- runFlow: restart-auth-screen.yaml
+- assertVisible: 'Локальные данные закрыты'
+- assertNotVisible:
+    id: pending-outbox
+- tapOn: Open saved local data
+- assertVisible: 'Локальные данные открыты'
+- assertNotVisible: 'Онлайн: серверная сессия подтверждена'
+- tapOn: Finish locally
+- assertVisible: 'Pending outbox: 1'
+- assertVisible: pending

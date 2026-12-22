@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 
+// Blue is the safe fallback; supported color-scheme queries select black or white.
 export const EMAIL_BRAND_IMAGES = [
   {
-    filename: "dopafit-logo-light.png",
-    cid: "logo-light@dopafit.ru",
+    filename: "dopafit-logo.png",
+    cid: "logo@dopafit.ru",
     contentType: "image/png",
     contentDisposition: "inline" as const,
-    content: readFileSync(new URL("./assets/logo-light.png", import.meta.url)),
+    content: readFileSync(new URL("./assets/logo.png", import.meta.url)),
   },
   {
     filename: "dopafit-logo-dark.png",
@@ -14,5 +15,12 @@ export const EMAIL_BRAND_IMAGES = [
     contentType: "image/png",
     contentDisposition: "inline" as const,
     content: readFileSync(new URL("./assets/logo-dark.png", import.meta.url)),
+  },
+  {
+    filename: "dopafit-logo-light.png",
+    cid: "logo-light@dopafit.ru",
+    contentType: "image/png",
+    contentDisposition: "inline" as const,
+    content: readFileSync(new URL("./assets/logo-light.png", import.meta.url)),
   },
 ];

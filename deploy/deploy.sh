@@ -22,11 +22,11 @@ TAG="$(git -C "$ROOT" rev-parse --short HEAD)"
 REMOTE_PREFIX="$(ssh "$VPS" "sed -n 's/^DOPAFIT_IMAGE_PREFIX=//p' ~/$REMOTE_DIR/.env 2>/dev/null | tail -1" || true)"
 PREFIX="${DOPAFIT_IMAGE_PREFIX:-${REMOTE_PREFIX:-dopafit}}"
 
-# One image carries the API and the PWA bundle. The PWA talks to its own origin,
-# so no API URL is baked in at build time.
+# One image carries the API and the Expo Web/PWA export. The app talks to its own
+# origin, so no API URL is baked in at build time.
 #
-# The Web Push public key is the exception: import.meta.env is resolved when the
-# bundle is built, so it has to go in as a build argument. Read it from the stand's
+# The Web Push public key is the exception: EXPO_PUBLIC_VAPID_PUBLIC_KEY is inlined
+# when the bundle is exported, so it has to go in as a build argument. Read it from the stand's
 # .env.prod - that is where its backend counterpart lives, and the two keys must
 # match, or the push service refuses every subscription taken out under the other.
 VAPID_PUBLIC_KEY="${DOPAFIT_VAPID_PUBLIC_KEY:-$(sed -n 's/^DOPAFIT_VAPID_PUBLIC_KEY=//p' "$ROOT/deploy/.env.prod" 2>/dev/null | tail -1)}"
@@ -40,7 +40,7 @@ fi
 
 echo "==> Building app image (linux/amd64, tag $TAG)"
 docker buildx build --platform linux/amd64 --target prod --load \
-  --build-arg VITE_VAPID_PUBLIC_KEY="$VAPID_PUBLIC_KEY" \
+  --build-arg EXPO_PUBLIC_VAPID_PUBLIC_KEY="$VAPID_PUBLIC_KEY" \
   -t "$PREFIX-app:latest" -t "$PREFIX-app:$TAG" "$ROOT"
 
 echo "==> Shipping the image to $VPS (this can take a while)"

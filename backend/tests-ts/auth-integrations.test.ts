@@ -63,13 +63,34 @@ describe("Yandex CAPTCHA adapter", () => {
 });
 
 describe("SMTP delivery", () => {
-  it("packages valid retina PNG logos for both themes", async () => {
-    for (const image of EMAIL_BRAND_IMAGES)
-      expect(await sharp(image.content).metadata()).toMatchObject({
-        format: "png",
-        width: 570,
-        height: 124,
-      });
+  it.each([
+    { index: 0, color: [0, 111, 253] },
+    { index: 1, color: [250, 250, 248] },
+    { index: 2, color: [22, 20, 18] },
+  ])("uses transparent logo $index with the expected wordmark color", async ({ index, color }) => {
+    expect(EMAIL_BRAND_IMAGES).toHaveLength(3);
+    const image = EMAIL_BRAND_IMAGES[index]!;
+    expect(await sharp(image.content).metadata()).toMatchObject({
+      format: "png",
+      width: 570,
+      height: 124,
+      hasAlpha: true,
+    });
+    const { data, info } = await sharp(image.content).raw().toBuffer({ resolveWithObject: true });
+    expect(info.channels).toBe(4);
+    expect(data[3]).toBe(0);
+    let transparentPixels = 0;
+    let wordmarkPixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) transparentPixels++;
+      const x = (i / 4) % info.width;
+      if (x > 92 && data[i + 3] === 255) {
+        expect([...data.subarray(i, i + 3)]).toEqual(color);
+        wordmarkPixels++;
+      }
+    }
+    expect(transparentPixels).toBeGreaterThan((info.width * info.height) / 2);
+    expect(wordmarkPixels).toBeGreaterThan(5_000);
   });
 
   it("embeds the official logo as PNG MIME parts without filesystem or URL access", async () => {
@@ -95,11 +116,11 @@ describe("SMTP delivery", () => {
     expect(mime).toContain("Content-Type: multipart/related");
     expect(mime).toContain("Content-Type: text/plain");
     expect(mime).toContain("Content-Type: text/html");
-    for (const theme of ["light", "dark"]) {
-      expect(mime).toContain(`Content-ID: <logo-${theme}@dopafit.ru>`);
-      expect(mime).toContain(`Content-Disposition: inline; filename=dopafit-logo-${theme}.png`);
+    for (const image of EMAIL_BRAND_IMAGES) {
+      expect(mime).toContain(`Content-ID: <${image.cid}>`);
+      expect(mime).toContain(`Content-Disposition: inline; filename=${image.filename}`);
     }
-    expect(mime.match(/Content-Type: image\/png/g)).toHaveLength(2);
+    expect(mime.match(/Content-Type: image\/png/g)).toHaveLength(3);
   });
 
   it("requires encrypted SMTP on both supported ports", () => {

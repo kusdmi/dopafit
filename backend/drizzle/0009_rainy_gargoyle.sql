@@ -1,0 +1,2 @@
+ALTER TABLE "calendar_event_clients" ADD COLUMN "received_program_id" uuid;--> statement-breakpoint
+ALTER TABLE "calendar_event_clients" ADD CONSTRAINT "calendar_event_clients_received_program_id_programs_id_fk" FOREIGN KEY ("received_program_id") REFERENCES "public"."programs"("id") ON DELETE set null ON UPDATE no action;

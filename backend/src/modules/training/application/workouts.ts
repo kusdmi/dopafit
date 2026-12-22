@@ -38,7 +38,12 @@ export function sessionSummary(
       min: statistic((v) => Math.min(...v)),
     };
   });
-  const times = current.map((s) => Date.parse(s.performed_at)).sort((a, b) => a - b);
+  const ordered = current
+    .map((set) => ({ at: Date.parse(set.performed_at), skipsRest: set.skips_rest_after }))
+    .sort((a, b) => a.at - b.at);
+  const gaps = ordered
+    .slice(1)
+    .flatMap((set, i) => (ordered[i]!.skipsRest ? [] : [set.at - ordered[i]!.at]));
   return {
     session_id: session.id,
     seq_number: session.seq_number,
@@ -46,10 +51,7 @@ export function sessionSummary(
     duration_seconds: Math.trunc(
       (Date.parse(session.finished_at) - Date.parse(session.started_at)) / 1000,
     ),
-    avg_rest_seconds:
-      times.length >= 2
-        ? Math.trunc((times.at(-1)! - times[0]!) / (times.length - 1) / 1000)
-        : null,
+    avg_rest_seconds: gaps.length ? Math.trunc(average(gaps) / 1000) : null,
     exercises,
   };
 }
@@ -58,32 +60,263 @@ async function summary(r: Repositories, s: M.Session, user: string) {
   if (r.access && !(await r.access.premium(user))) value.avg_rest_seconds = null;
   return value;
 }
+function journalRow(row: M.SessionJournalRow) {
+  const {
+    id,
+    program_id,
+    program_name,
+    day_id,
+    day_name,
+    local_date,
+    started_at,
+    finished_at,
+    seq_number,
+  } = row;
+  return {
+    id,
+    program_id,
+    program_name,
+    day_id,
+    day_name,
+    local_date,
+    started_at,
+    finished_at,
+    seq_number,
+  };
+}
+
+async function journalScope(
+  r: Repositories,
+  actor: M.Actor,
+  client: string | null,
+): Promise<M.WorkoutFilter> {
+  if (!client) return { self_user_id: actor.id, trainer_client_id: null };
+  const card = requireCard(actor, await r.clients.get(client), true);
+  return { self_user_id: card.user_id, trainer_client_id: card.id, in_periods: true };
+}
+
+async function checkBooking(
+  r: Repositories,
+  actor: M.Actor,
+  input: M.SessionDraft,
+  card: M.ClientCard | null,
+  program: M.Program,
+) {
+  const booking = input.calendar_event!;
+  const event = await r.calendar.get(booking.id);
+  if (!event) return fail("not_found", "Booking not found");
+  const ownsEvent = event.owner_user_id === actor.id;
+  const attendee =
+    !ownsEvent && !card && event.clients.length === 1 && event.clients[0]?.user_id === actor.id
+      ? event.clients[0]
+      : undefined;
+  if (attendee) {
+    // The stable mapping is not authority after the relationship is retired.
+    const current = await r.clients.get(attendee.client_id);
+    if (
+      !current ||
+      current.trainer_id !== event.owner_user_id ||
+      current.user_id !== actor.id ||
+      current.status !== "active"
+    )
+      return fail("not_found", "Booking not found");
+  } else if (
+    !ownsEvent ||
+    (card
+      ? !event.clients.some((guest) => guest.client_id === card.id && !guest.revoked)
+      : event.type !== "personal")
+  )
+    return fail("not_found", "Booking not found");
+  const date = input.local_date ?? new Date(input.started_at).toISOString().slice(0, 10);
+  const matchingProgram = attendee
+    ? attendee.received_program_id === input.program_id
+    : event.program_id === null || event.program_id === input.program_id;
+  if (
+    event.status !== "planned" ||
+    event.workout_session_id ||
+    event.date !== date ||
+    !matchingProgram ||
+    program.deleted_at ||
+    Date.parse(event.updated_at) !== Date.parse(booking.expected_updated_at)
+  )
+    return fail("conflict", "Booking changed");
+}
+
 export class WorkoutApplication {
   constructor(private readonly uow: TrainingUnitOfWork) {}
+  journal(
+    actor: M.Actor,
+    client: string | null,
+    filters: Pick<M.WorkoutFilter, "date_from" | "date_to" | "program_id" | "day_id">,
+    limit: number,
+    before?: M.SessionCursor,
+  ) {
+    return this.uow.run(client ? [`card:${client}`] : [], async (r) => {
+      const scope = await journalScope(r, actor, client);
+      const rows = await r.workouts.journal({ ...scope, ...filters }, limit + 1, before);
+      const items = rows.slice(0, limit).map(journalRow);
+      const last = rows.length > limit ? items.at(-1)! : undefined;
+      return { items, next_cursor: last ? `${last.local_date}_${last.id}` : null };
+    });
+  }
+  detail(actor: M.Actor, client: string | null, id: string) {
+    return this.uow.run(client ? [`card:${client}`] : [], async (r) => {
+      const [session] = await r.workouts.journal(
+        await journalScope(r, actor, client),
+        1,
+        undefined,
+        id,
+      );
+      if (!session) return fail("not_found", "Session not found");
+      const sets = (await r.workouts.sets(id)).map(
+        ({
+          id,
+          slot_id,
+          variant_id,
+          exercise_id,
+          name,
+          performed_at,
+          weight,
+          reps,
+          updated_at,
+        }) => ({
+          id,
+          slot_id,
+          variant_id,
+          exercise_id,
+          name,
+          performed_at,
+          weight,
+          reps,
+          updated_at,
+          can_edit: !client || (session.trainer_client_id === client && exercise_id !== null),
+        }),
+      );
+      return { ...journalRow(session), sets };
+    });
+  }
+  exerciseHistory(actor: M.Actor, exercise: string, client: string | null) {
+    return this.uow.run([], async (r) => {
+      const card = client ? requireCard(actor, await r.clients.get(client), true) : null;
+      const ex = await r.catalog.get(actor.id, exercise);
+      if (!ex) return fail("not_found", "Exercise not found");
+      const sets = await r.workouts.exerciseHistory(
+        exercise,
+        client ? (card?.user_id ?? null) : actor.id,
+        card?.id ?? null,
+      );
+      const days = new Map<
+        string,
+        {
+          set_id: string;
+          weight: number;
+          reps: number;
+          performed_at: string;
+          updated_at: string;
+          can_edit: boolean;
+        }[]
+      >();
+      for (const set of sets) {
+        const entries = days.get(set.local_date) ?? [];
+        entries.push({
+          set_id: set.id,
+          weight: set.weight,
+          reps: set.reps,
+          performed_at: set.performed_at,
+          updated_at: set.updated_at,
+          can_edit: card ? set.session_trainer_client_id === card.id : true,
+        });
+        days.set(set.local_date, entries);
+      }
+      return {
+        exercise_id: ex.id,
+        name: ex.name,
+        days: [...days]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([date, entries]) => ({ date, entries })),
+      };
+    });
+  }
+  changeSet(
+    actor: M.Actor,
+    setId: string,
+    client: string | null,
+    patch: { weight: number; reps: number } | null,
+    expectedUpdatedAt?: string,
+  ) {
+    return this.uow.run(
+      [`workout-set:${setId}`, ...(client ? [`card:${client}`] : [])],
+      async (r) => {
+        const set = await r.workouts.getSet(setId);
+        if (!set) return fail("not_found", "Set not found");
+        const session = await r.workouts.get(set.session_id);
+        if (!session || session.status !== "finished")
+          return fail("not_found", "Session not found");
+        if (client) {
+          const card = requireCard(actor, await r.clients.get(client), true);
+          if (
+            session.trainer_client_id !== card.id ||
+            !set.exercise_id ||
+            !(await r.workouts.exerciseHistory(set.exercise_id, null, card.id)).some(
+              (entry) => entry.id === set.id,
+            )
+          )
+            return fail("not_found", "Set not found");
+        } else if (session.self_user_id !== actor.id) return fail("not_found", "Set not found");
+        if (
+          expectedUpdatedAt !== undefined &&
+          Date.parse(set.updated_at) !== Date.parse(expectedUpdatedAt)
+        )
+          return fail("conflict", "Set was updated");
+        if (patch) await r.workouts.updateSet(setId, patch);
+        else await r.workouts.deleteSet(setId);
+        return { ok: true };
+      },
+    );
+  }
   sync(actor: M.Actor, input: M.SessionDraft) {
     validateLocalDate(input);
+    if (input.client_id && actor.role !== "trainer") return fail("not_found", "Client not found");
+    if (input.expected_client_user_id !== undefined && !input.client_id)
+      fail("validation_error", "A subject precondition requires a client card");
     return this.uow.run(
       [
         `entitlements:${actor.id}`,
         `session:${input.id}`,
         `program:${input.program_id}`,
         input.client_id ? `card:${input.client_id}` : `workouts:${actor.id}`,
+        ...(input.calendar_event ? [`event:${input.calendar_event.id}`] : []),
       ],
       async (r) => {
+        const card = input.client_id
+          ? requireCard(actor, await r.clients.get(input.client_id), true)
+          : null;
+        if (
+          input.expected_client_user_id !== undefined &&
+          card?.user_id !== input.expected_client_user_id
+        )
+          return fail("conflict", "Client account changed");
         const existing = await r.workouts.get(input.id);
         if (existing) {
           if (existing.self_user_id) {
             if (existing.self_user_id !== actor.id) return fail("not_found", "Session not found");
           } else if (existing.trainer_client_id) {
-            requireCard(actor, await r.clients.get(existing.trainer_client_id), true);
+            if (existing.trainer_client_id !== card?.id) {
+              if (
+                (await r.clients.list(actor.id)).some(
+                  (owned) => owned.id === existing.trainer_client_id && owned.status === "active",
+                )
+              )
+                return fail("conflict", "Session subject differs");
+              return fail("not_found", "Session not found");
+            }
           } else {
             return fail("not_found", "Session not found");
           }
+          if (existing.trainer_client_id !== input.client_id)
+            return fail("conflict", "Session subject differs");
           return { value: await summary(r, existing, actor.id), created: false };
         }
-        const card = input.client_id
-          ? requireCard(actor, await r.clients.get(input.client_id), true)
-          : null;
         const program = await r.programs.get(input.program_id);
         if (
           !program ||
@@ -92,6 +325,7 @@ export class WorkoutApplication {
             program.owner_id !== card?.user_id)
         )
           return fail("not_found", "Program not found");
+        if (input.calendar_event) await checkBooking(r, actor, input, card, program);
         const day = program.days.find((day) => day.id === input.day_id);
         if (!day) return fail("not_found", "Day not found in program");
         // Deleted nodes remain valid for an offline session captured before a program edit.
@@ -113,7 +347,10 @@ export class WorkoutApplication {
         const sequence = await r.workouts.nextSequence(user, input.client_id);
         await r.workouts.create(input, user, input.client_id, sequence);
         const session = (await r.workouts.get(input.id))!;
-        await r.calendar.completeFromSession(session, actor.id);
+        if (input.calendar_event) {
+          if (!(await r.calendar.completeBooking(input.calendar_event, session.id)))
+            return fail("conflict", "Booking changed");
+        } else await r.calendar.completeFromSession(session, actor.id);
         return { value: await summary(r, session, actor.id), created: true };
       },
     );

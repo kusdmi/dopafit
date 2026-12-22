@@ -1,0 +1,16 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4202/--/workout/programs'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|^DopaFit$'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Тренировки \(dev\)'
+- extendedWaitUntil:
+    visible:
+      id: mvp-network
+    timeout: 20000

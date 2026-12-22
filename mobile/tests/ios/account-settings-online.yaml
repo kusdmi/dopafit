@@ -1,0 +1,101 @@
+appId: host.exp.Exponent
+---
+# Disposable API, Expo Go SDK 58 and Metro on 4202 with DOPAFIT_TEST_HARNESS=1.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 25000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: client@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-account
+- extendedWaitUntil:
+    visible: Мой тренер
+    timeout: 15000
+- tapOn: Личные данные
+- scrollUntilVisible:
+    element:
+      id: profile-city
+    direction: DOWN
+- tapOn:
+    id: profile-city
+- eraseText
+- inputText: Expo City
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Сохранить профиль
+    direction: DOWN
+- tapOn: Сохранить профиль
+- scrollUntilVisible:
+    element: Личные данные сохранены
+    direction: UP
+- scrollUntilVisible:
+    element: Изменить пароль
+    direction: DOWN
+- tapOn: Изменить пароль
+- scrollUntilVisible:
+    element:
+      id: security-new
+    direction: DOWN
+- assertVisible:
+    id: security-new
+- scrollUntilVisible:
+    element: Отмена смены пароля
+    direction: DOWN
+- tapOn: Отмена смены пароля
+- tapOn:
+    id: nav-account
+- tapOn: Оформление
+- tapOn: Тёмная
+- extendedWaitUntil:
+    visible: Изменения сохранены
+    timeout: 15000
+- tapOn: Системная
+- tapOn: Назад
+- tapOn: Пуш-уведомления
+- scrollUntilVisible:
+    element:
+      id: notification-workout_reminders
+    direction: DOWN
+- tapOn: Назад
+- tapOn: Выйти
+- assertVisible: Выйти из аккаунта?
+- tapOn:
+    id: settings-confirm-logout
+- tapOn:
+    id: mvp-contact
+- inputText: trainer@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-account
+- extendedWaitUntil:
+    visible: Мои клиенты
+    timeout: 15000
+- assertNotVisible: Мой тренер
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-account
+- extendedWaitUntil:
+    visible: Мои клиенты
+    timeout: 15000
+- assertNotVisible: Вход по паролю

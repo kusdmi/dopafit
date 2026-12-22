@@ -3,6 +3,10 @@ import type { CalendarRepository } from "../domain/ports.js";
 import type * as M from "../domain/models/index.js";
 import { insert, one, rows, update, type Executor } from "./sql.js";
 
+// The owner's record survives unlink; a former guest no longer sees the owner's live schedule.
+const visibleTo = (user: string) =>
+  sql`(e.owner_user_id=${user} or exists(select 1 from calendar_event_clients ec join trainer_clients c on c.id=ec.client_id where ec.event_id=e.id and c.user_id=${user} and c.status='active'))`;
+
 export class PgCalendarRepository implements CalendarRepository {
   constructor(private readonly db: Executor) {}
   async month(user: string, year: number, month: number) {
@@ -19,7 +23,7 @@ export class PgCalendarRepository implements CalendarRepository {
     // тренерского, и не является.
     const events = await rows<M.Event>(
       this.db,
-      sql`select e.*,coalesce(p.full_name,'') owner_name,pr.name program_name from calendar_events e left join user_profiles p on p.user_id=e.owner_user_id left join programs pr on pr.id=e.program_id where e.date>=${start}::date and e.date<${start}::date+interval '1 month' and (e.owner_user_id=${user} or exists(select 1 from calendar_event_clients ec join trainer_clients c on c.id=ec.client_id where ec.event_id=e.id and c.user_id=${user})) order by e.date,e.time,e.id`,
+      sql`select e.*,coalesce(p.full_name,'') owner_name,pr.name program_name from calendar_events e left join user_profiles p on p.user_id=e.owner_user_id left join programs pr on pr.id=e.program_id where e.date>=${start}::date and e.date<${start}::date+interval '1 month' and ${visibleTo(user)} order by e.date,e.time,e.id`,
     );
     return this.withClients(events);
   }
@@ -32,18 +36,39 @@ export class PgCalendarRepository implements CalendarRepository {
   }
   private async withClients(events: M.Event[]) {
     if (!events.length) return [];
-    const links = await rows<{ event_id: string; client_id: string; name: string }>(
+    const links = await rows<{
+      event_id: string;
+      client_id: string;
+      name: string;
+      revoked: boolean;
+      user_id: string | null;
+      received_program_id: string | null;
+    }>(
       this.db,
-      sql`select ec.event_id,ec.client_id,coalesce(p.full_name,m.display_name,'') name from calendar_event_clients ec join trainer_clients c on c.id=ec.client_id left join user_profiles p on p.user_id=c.user_id left join managed_clients m on m.id=c.managed_client_id where ec.event_id in (${sql.join(
-        events.map((e) => sql`${e.id}`),
-        sql`,`,
-      )}) order by ec.id`,
+      sql`select ec.event_id,ec.client_id,c.user_id,copy.id received_program_id,coalesce(p.full_name,m.display_name,'') name,
+        (c.user_id is not null and c.status<>'active') revoked
+        from calendar_event_clients ec join trainer_clients c on c.id=ec.client_id
+        join calendar_events e on e.id=ec.event_id
+        left join programs copy on copy.id=ec.received_program_id and copy.deleted_at is null
+          and copy.owner_id=c.user_id and copy.assigned_by=e.owner_user_id and copy.assigned_client_id=c.id
+          and copy.source_program_id=e.program_id and c.status='active'
+        left join user_profiles p on p.user_id=c.user_id and c.status='active'
+        left join managed_clients m on m.id=c.managed_client_id where ec.event_id in (${sql.join(
+          events.map((e) => sql`${e.id}`),
+          sql`,`,
+        )}) order by ec.id`,
     );
     return events.map((e) => ({
       ...e,
       clients: links
         .filter((l) => l.event_id === e.id)
-        .map((l) => ({ client_id: l.client_id, name: l.name })),
+        .map(({ client_id, name, revoked, user_id, received_program_id }) => ({
+          client_id,
+          name,
+          revoked,
+          user_id,
+          received_program_id,
+        })),
     }));
   }
   async create(user: string, input: M.EventDraft) {
@@ -59,22 +84,78 @@ export class PgCalendarRepository implements CalendarRepository {
       await insert(this.db, "calendar_event_clients", { event_id: id, client_id: client });
     return id;
   }
-  async update(id: string, input: M.EventChanges) {
+  async update(
+    id: string,
+    input: M.EventChanges,
+    expectedUpdatedAt?: string,
+    clearAssignments = false,
+  ) {
     const { client_ids, ...changes } = input;
     const values = Object.fromEntries(
       Object.entries(changes).filter(
         ([key, value]) => value != null || (key === "program_id" && value === null),
       ),
     );
-    await update(this.db, "calendar_events", id, {
+    const assignments = Object.entries({
       ...values,
       ...(client_ids ? { type: client_ids.length ? "with_clients" : "personal" } : {}),
-    });
+    }).map(([key, value]) => sql`${sql.identifier(key)}=${value}`);
+    assignments.push(
+      sql`updated_at=greatest(clock_timestamp(),updated_at + interval '1 millisecond')`,
+    );
+    const saved = await one<{ id: string }>(
+      this.db,
+      sql`update calendar_events set ${sql.join(assignments, sql`,`)} where id=${id}
+      ${expectedUpdatedAt ? sql`and status='planned' and date_trunc('milliseconds',updated_at)=${expectedUpdatedAt}::timestamptz` : sql``} returning id`,
+    );
+    if (!saved) return false;
+    if (clearAssignments)
+      await this.db.execute(
+        sql`update calendar_event_clients set received_program_id=null where event_id=${id}`,
+      );
     if (client_ids) {
-      await this.db.execute(sql`delete from calendar_event_clients where event_id=${id}`);
-      for (const client of new Set(client_ids))
-        await insert(this.db, "calendar_event_clients", { event_id: id, client_id: client });
+      const retained = [...new Set(client_ids)];
+      await this.db.execute(sql`delete from calendar_event_clients where event_id=${id}
+        ${
+          retained.length
+            ? sql`and client_id not in (${sql.join(
+                retained.map((client) => sql`${client}`),
+                sql`,`,
+              )})`
+            : sql``
+        }`);
+      for (const client of retained)
+        await insert(
+          this.db,
+          "calendar_event_clients",
+          { event_id: id, client_id: client },
+          sql`on conflict (event_id,client_id) do nothing`,
+        );
     }
+    return true;
+  }
+  async assignCopy(booking: M.WorkoutBooking, card: string, copy: string) {
+    const saved = await one<{ id: string }>(
+      this.db,
+      sql`update calendar_events set updated_at=greatest(clock_timestamp(),updated_at + interval '1 millisecond')
+      where id=${booking.id} and status='planned' and workout_session_id is null
+      and date_trunc('milliseconds',updated_at)=${booking.expected_updated_at}::timestamptz returning id`,
+    );
+    if (!saved) return false;
+    return !!(await one<{ id: string }>(
+      this.db,
+      sql`update calendar_event_clients set received_program_id=${copy},updated_at=clock_timestamp()
+      where event_id=${booking.id} and client_id=${card} returning id`,
+    ));
+  }
+  async completeBooking(booking: M.WorkoutBooking, session: string) {
+    return !!(await one<{ id: string }>(
+      this.db,
+      sql`update calendar_events set status='completed',workout_session_id=${session},
+      updated_at=greatest(clock_timestamp(),updated_at + interval '1 millisecond') where id=${booking.id}
+      and status='planned' and workout_session_id is null
+      and date_trunc('milliseconds',updated_at)=${booking.expected_updated_at}::timestamptz returning id`,
+    ));
   }
   async completeFromSession(session: M.Session, owner: string) {
     const event = await one<{ id: string }>(
@@ -130,7 +211,7 @@ export class PgCalendarRepository implements CalendarRepository {
     // выглядит свободным ровно у того, кто на неё идёт.
     return rows<{ date: string; type: M.Event["type"] }>(
       this.db,
-      sql`select distinct e.date,e.type from calendar_events e where e.date>=${from} and e.date<=${to} and e.status<>'cancelled' and (e.owner_user_id=${user} or exists(select 1 from calendar_event_clients ec join trainer_clients c on c.id=ec.client_id where ec.event_id=e.id and c.user_id=${user}))`,
+      sql`select distinct e.date,e.type from calendar_events e where e.date>=${from} and e.date<=${to} and e.status<>'cancelled' and ${visibleTo(user)}`,
     );
   }
 }

@@ -1,0 +1,21 @@
+appId: host.exp.Exponent
+---
+# Kill/relaunch against the same Metro project with the API container stopped.
+- runFlow: restart-programs-screen.yaml
+- assertVisible: 'Локальные данные закрыты'
+- assertNotVisible:
+    id: programs-catalog-status
+- tapOn: 'Открыть сохранённые данные'
+- assertVisible: 'Локальные данные открыты'
+- assertNotVisible: 'В сети'
+- scrollUntilVisible:
+    element:
+      id: 'program-open-${READ_PROGRAM_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'program-open-${READ_PROGRAM_ID}'
+- scrollUntilVisible:
+    element:
+      text: 'Часть 2: Drop lighter · 3 × 9'
+    direction: DOWN
+- assertVisible: 'Часть 2: Drop lighter · 3 × 9'

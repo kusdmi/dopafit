@@ -23,6 +23,7 @@ function program(b: z.infer<typeof s.ProgramCreate>): M.ProgramDraft {
       name: d.name,
       position: d.position,
       slots: (d.slots ?? []).map((slot) => ({
+        kind: slot.kind,
         id: slot.id ?? null,
         position: slot.position,
         exercises: slot.exercises.map((e) => ({
@@ -96,8 +97,17 @@ export function programsEndpoints(programs: ProgramApplication): Endpoint[] {
       operationId: "programs_get_program",
       summary: "Get Program",
       params: z.object({ program_id: z.string().uuid() }),
+      query: z.object({ workout_admission: booleanQuery().optional() }),
       ok: s.ProgramOut,
-      handler: async (i) => programs.get(actor(i), id(i, "program_id")),
+      handler: async (i) => {
+        const user = actor(i);
+        const programId = id(i, "program_id");
+        return i.query.workout_admission
+          ? new Response(JSON.stringify(await programs.getWithWorkoutAdmission(user, programId)), {
+              headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" },
+            })
+          : programs.get(user, programId);
+      },
     }),
     endpoint({
       ...programsPolicy,
@@ -171,7 +181,24 @@ export function programsEndpoints(programs: ProgramApplication): Endpoint[] {
       body: s.ShareProgramRequest,
       ok: s.ProgramListItem,
       handler: async (input) =>
-        programs.share(actor(input), id(input, "program_id"), input.body.client_id),
+        programs.share(
+          actor(input),
+          id(input, "program_id"),
+          input.body.client_id,
+          input.body.calendar_event,
+        ),
+    }),
+    endpoint({
+      ...programsPolicy,
+      method: "post",
+      path: "/api/v1/programs/{program_id}/share-booking",
+      operationId: "programs_share_booking_copy",
+      summary: "Assign a copy to an exact calendar booking and attendee",
+      params: z.object({ program_id: z.string().uuid() }),
+      body: s.ShareProgramRequest.required({ calendar_event: true }),
+      ok: s.ProgramListItem,
+      handler: (i) =>
+        programs.share(actor(i), id(i, "program_id"), i.body.client_id, i.body.calendar_event),
     }),
   ];
 }

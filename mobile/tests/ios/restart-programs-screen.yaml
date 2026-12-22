@@ -1,0 +1,14 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4197/--/programs-read-test'
+- extendedWaitUntil:
+    visible: 'Офлайн-программы \(dev\)'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс\.'
+    commands:
+      - tapOn: 'Офлайн-программы \(dev\)'
+- assertVisible:
+    id: programs-access

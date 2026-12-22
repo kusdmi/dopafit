@@ -171,9 +171,19 @@ describe("auth PostgreSQL flows", () => {
       { method: "two_factor", code: latest(email, "change_login_method") },
       principal,
     );
-    await expect(
-      invoke("auth_login", { contact: email, password: "StrongPass1" }),
-    ).rejects.toMatchObject({ code: "unauthorized" });
+    const passwordChallenge = (await invoke("auth_login", {
+      contact: email,
+      password: "StrongPass1",
+    })) as { two_factor_required: boolean; challenge_token: string };
+    expect(passwordChallenge.two_factor_required).toBe(true);
+    expect(passwordChallenge).not.toHaveProperty("tokens");
+    const passwordFirst = (await invoke("auth_login_verify_code", {
+      contact: email,
+      code: latest(email, "login"),
+      challenge_token: passwordChallenge.challenge_token,
+    })) as { auth: { tokens: { access_token: string } }; two_factor_required: boolean };
+    expect(passwordFirst.two_factor_required).toBe(false);
+    expect(await auth.authenticate(passwordFirst.auth.tokens.access_token)).toEqual(principal);
     await invoke("auth_login_request_code", { contact: email });
     const challenge = (await invoke("auth_login_verify_code", {
       contact: email,

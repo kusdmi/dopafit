@@ -1,4 +1,5 @@
 // Workouts domain: performed sessions, sets and workout history/analytics filters.
+import type { WorkoutBooking } from "./calendar.js";
 import type { Day, Id, Instant } from "./shared.js";
 
 export interface SetDraft {
@@ -14,6 +15,8 @@ export interface SessionDraft {
   program_id: Id;
   day_id: Id;
   client_id: Id | null;
+  expected_client_user_id?: Id | null;
+  calendar_event?: WorkoutBooking;
   started_at: Instant;
   finished_at: Instant;
   local_date: Day | null;
@@ -33,10 +36,15 @@ export interface Session {
   status: string;
 }
 export interface PerformedSet extends SetDraft {
+  skips_rest_after?: boolean;
+  updated_at: Instant;
   session_id: Id;
   local_date: Day;
   exercise_id: Id | null;
   name: string;
+}
+export interface CatalogPerformedSet extends PerformedSet {
+  session_trainer_client_id: Id | null;
 }
 export interface WorkoutFilter {
   self_user_id: Id | null;
@@ -47,6 +55,15 @@ export interface WorkoutFilter {
   day_id?: Id | null;
   exercise_id?: Id | null;
   in_periods?: boolean;
+}
+export interface SessionCursor {
+  local_date: Day;
+  id: Id;
+}
+export interface SessionJournalRow extends Session {
+  program_name: string;
+  day_name: string;
+  finished_at: Instant;
 }
 export interface WorkoutPoint {
   date: Day;

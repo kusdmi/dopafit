@@ -1,0 +1,29 @@
+appId: host.exp.Exponent
+---
+# Disposable stack online, with the programs-read Web fixture still present.
+- runFlow: restart-programs-screen.yaml
+- runFlow:
+    when:
+      visible: 'Выйти'
+    commands:
+      - tapOn: 'Выйти'
+- tapOn: 'Тестовый аккаунт'
+- inputText: ${READ_CONTACT}
+- tapOn: 'Пароль'
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- tapOn: 'Войти'
+- extendedWaitUntil:
+    visible: 'В сети'
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: 'program-download-${READ_PROGRAM_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'program-download-${READ_PROGRAM_ID}'
+- scrollUntilVisible:
+    element:
+      id: 'program-open-${READ_PROGRAM_ID}'
+    direction: DOWN
+- assertVisible:
+    id: 'program-open-${READ_PROGRAM_ID}'

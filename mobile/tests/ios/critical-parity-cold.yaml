@@ -1,0 +1,37 @@
+appId: host.exp.Exponent
+---
+# API stopped; keep Metro running. Finish the preserved workout without a server.
+- runFlow: critical-parity-restart.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 30000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- assertNotVisible:
+    id: mvp-program-${PARITY_PROGRAM}
+- tapOn: Назначения
+- scrollUntilVisible:
+    element: Для просмотра календаря подтвердите вход.
+    direction: DOWN
+- assertNotVisible:
+    id: client-event-${PARITY_EVENT}
+- scrollUntilVisible:
+    element: Продолжить
+    direction: UP
+- tapOn: Продолжить
+- scrollUntilVisible:
+    element: '1. 8 повт. × 31 кг'
+    direction: DOWN
+- scrollUntilVisible:
+    element: Завершить тренировку
+    direction: DOWN
+    centerElement: true
+- tapOn: Завершить тренировку
+- scrollUntilVisible:
+    element: Ожидает отправки
+    direction: DOWN
+- assertNotVisible: Данные при подтверждении
+- assertNotVisible:
+    id: mvp-history-${PARITY_SESSION}

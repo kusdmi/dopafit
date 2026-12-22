@@ -1,0 +1,16 @@
+appId: host.exp.Exponent
+---
+# After measurements-online.yaml, stop only the disposable API; keep Metro running.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 30000
+- tapOn: Открыть сохранённые данные
+- tapOn: Замеры
+- assertVisible: Замеры
+- assertVisible: '.*API для доступа к замерам и фотографиям.*|Без сети история, замеры и фотографии.*'
+- assertNotVisible:
+    id: save-measurement
+- assertNotVisible: 'Вес: 77,5 кг'
+- assertNotVisible:
+    id: measurement-private-photo

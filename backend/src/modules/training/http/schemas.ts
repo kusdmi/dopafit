@@ -100,6 +100,15 @@ export const EventStatus = z.enum(["planned", "completed", "cancelled"]).openapi
 export const EventType = z.enum(["personal", "with_clients"]).openapi("EventType");
 export const EventOut = z
   .object({
+    updated_at: z.string().datetime({ offset: true }).optional(),
+    received_program_id: z
+      .string()
+      .uuid()
+      .optional()
+      .describe(
+        "Exact program copy explicitly assigned for this attendee; not inferred for older events.",
+      ),
+    can_complete_received_workout: z.boolean().optional(),
     clients: z.array(EventClientOut).default([]).optional(),
     date: z.string().date(),
     id: z.string().uuid(),
@@ -299,8 +308,10 @@ export const SlotExerciseCreate = z
       .describe("0 = primary; alternatives limited by entitlements"),
   })
   .openapi("SlotExerciseCreate");
+const SlotKind = z.enum(["exercise", "drop_set"]);
 export const SlotCreate = z
   .object({
+    kind: SlotKind.optional(),
     exercises: z.array(SlotExerciseCreate).min(1).max(11),
     id: z.union([z.string().uuid(), z.null()]).optional(),
     position: z.number().int().min(0),
@@ -327,6 +338,7 @@ export const SlotExerciseOut = z
   .openapi("SlotExerciseOut");
 export const SlotOut = z
   .object({
+    kind: SlotKind.optional(),
     exercises: z.array(SlotExerciseOut),
     id: z.string().uuid(),
     position: z.number().int(),
@@ -387,6 +399,24 @@ export const ExerciseHistoryOut = z
     name: z.string(),
   })
   .openapi("ExerciseHistoryOut");
+export const CatalogExerciseHistoryEntry = ExerciseHistoryEntry.extend({
+  updated_at: z.string().datetime({ offset: true }),
+  can_edit: z.boolean(),
+}).openapi("CatalogExerciseHistoryEntry");
+export const CatalogExerciseHistoryOut = z
+  .object({
+    exercise_id: z.string().uuid(),
+    name: z.string(),
+    days: z.array(z.object({ date: z.string(), entries: z.array(CatalogExerciseHistoryEntry) })),
+  })
+  .openapi("CatalogExerciseHistoryOut");
+export const WorkoutSetUpdate = z
+  .object({
+    weight: z.number().min(0).max(2000),
+    reps: z.number().int().min(1).max(999),
+  })
+  .strict()
+  .openapi("WorkoutSetUpdate");
 export const Ownership = z.enum(["own", "shared", "global"]).openapi("Ownership");
 export const ExerciseListItem = z
   .object({
@@ -569,6 +599,16 @@ export const ProgramListItem = z
     updated_at: z.string().datetime({ offset: true }),
   })
   .openapi("ProgramListItem");
+export const ReceivedWorkoutAdmission = z
+  .object({
+    user_id: z.string().uuid(),
+    program_id: z.string().uuid(),
+    program_updated_at: z.string().datetime({ offset: true }),
+    server_time: z.string().datetime({ offset: true }),
+    expires_at: z.string().datetime({ offset: true }),
+    rule: z.enum(["active_subscription", "free_compatible"]),
+  })
+  .openapi("ReceivedWorkoutAdmission");
 export const ProgramOut = z
   .object({
     days: z.array(DayOut),
@@ -579,6 +619,11 @@ export const ProgramOut = z
     name: z.string(),
     source_author_name: z.union([z.string(), z.null()]),
     updated_at: z.string().datetime({ offset: true }),
+    workout_admission: ReceivedWorkoutAdmission.nullable()
+      .optional()
+      .describe(
+        "Only with workout_admission=true for an owned received copy; null if the recipient's current plan denies a new workout. Not a credential for session sync.",
+      ),
   })
   .openapi("ProgramOut");
 export const SessionSummaryOut = z
@@ -601,9 +646,49 @@ export const SetSync = z
     weight: z.number().min(0).max(2000),
   })
   .openapi("SetSync");
+const SessionJournalRow = z
+  .object({
+    id: z.string().uuid(),
+    program_id: z.string().uuid(),
+    program_name: z.string(),
+    day_id: z.string().uuid(),
+    day_name: z.string(),
+    local_date: z.string().date(),
+    started_at: z.string().datetime({ offset: true }),
+    finished_at: z.string().datetime({ offset: true }),
+    seq_number: z.number().int().positive(),
+  })
+  .openapi("SessionJournalRow");
+export const SessionJournalPage = z
+  .object({
+    items: z.array(SessionJournalRow),
+    next_cursor: z.string().nullable(),
+  })
+  .openapi("SessionJournalPage");
+export const SessionJournalDetail = SessionJournalRow.extend({
+  sets: z.array(
+    SetSync.extend({
+      exercise_id: z.string().uuid().nullable(),
+      name: z.string(),
+      updated_at: z.string().datetime({ offset: true }),
+      can_edit: z.boolean(),
+    }),
+  ),
+}).openapi("SessionJournalDetail");
 export const SessionSyncRequest = z
   .object({
     client_id: z.union([z.string().uuid(), z.null()]).optional(),
+    calendar_event: z
+      .object({ id: z.string().uuid(), expected_updated_at: z.string().datetime({ offset: true }) })
+      .optional(),
+    expected_client_user_id: z
+      .string()
+      .uuid()
+      .nullable()
+      .optional()
+      .describe(
+        "Optional precondition for trainer recordings. Null expects a managed card; omitted retains legacy behavior.",
+      ),
     day_id: z.string().uuid(),
     exercises: z.array(ExerciseSync),
     finished_at: z.string().datetime({ offset: true }),
@@ -619,8 +704,17 @@ export const SessionSyncRequest = z
     started_at: z.string().datetime({ offset: true }),
   })
   .openapi("SessionSyncRequest");
+export const ScopedSessionSyncRequest = SessionSyncRequest.refine(
+  (body) => (body.client_id ? body.expected_client_user_id !== undefined : !!body.calendar_event),
+  "A scoped session requires the subject account or an explicit booking",
+).openapi("ScopedSessionSyncRequest");
 export const ShareProgramRequest = z
-  .object({ client_id: z.string().uuid() })
+  .object({
+    client_id: z.string().uuid(),
+    calendar_event: z
+      .object({ id: z.string().uuid(), expected_updated_at: z.string().datetime({ offset: true }) })
+      .optional(),
+  })
   .openapi("ShareProgramRequest");
 export const WorkoutMetric = z.enum(["weight", "reps", "sets"]).openapi("WorkoutMetric");
 export const WorkoutSeriesPoint = z

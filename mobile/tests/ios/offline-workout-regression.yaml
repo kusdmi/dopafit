@@ -1,0 +1,21 @@
+appId: host.exp.Exponent
+---
+- stopApp
+- openLink: 'exp://127.0.0.1:4202/--/storage-diagnostics'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|Local storage diagnostics'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Local storage diagnostics \(dev\)'
+- extendedWaitUntil:
+    visible: 'Read from local storage'
+    timeout: 15000
+- tapOn: Run contract checks
+- assertVisible: 'Contract: 11/11 PASS'
+- tapOn: Run sync checks
+- assertVisible: 'Sync contract: 19/19 PASS'
+- tapOn: Run history checks
+- assertVisible: 'History contract: 4/4 PASS'

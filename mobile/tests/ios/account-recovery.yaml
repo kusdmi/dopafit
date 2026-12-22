@@ -1,0 +1,57 @@
+appId: host.exp.Exponent
+---
+# Seed one password fixture with seed-sign-in-test.sh; supply its RECOVERY_CONTACT.
+- runFlow: restart-workout-mvp.yaml
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- scrollUntilVisible:
+    element: Забыли пароль?
+    direction: DOWN
+- tapOn: Забыли пароль?
+- tapOn:
+    id: account-email
+- inputText: ${RECOVERY_CONTACT}
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: Введите код
+    timeout: 15000
+- assertNotVisible: Мои программы
+- tapOn:
+    id: account-code
+- inputText: '000000'
+- extendedWaitUntil:
+    visible: Задайте новый пароль
+    timeout: 15000
+- tapOn:
+    id: account-password
+- inputText: ${NEW_FIXTURE_PASSWORD}
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn:
+    id: account-password-repeat
+- inputText: ${NEW_FIXTURE_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Пароль обновлён.*'
+    timeout: 15000
+- assertNotVisible: Мои программы
+- assertVisible: ${RECOVERY_CONTACT}
+- tapOn:
+    id: mvp-password
+- inputText: ${NEW_FIXTURE_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 15000
+- tapOn: Замеры
+- extendedWaitUntil:
+    visible: Пока нет замеров.
+    timeout: 15000
+- assertNotVisible: 'Вес: 75 кг'
+- tapOn: Выйти
+- assertVisible: Вход по паролю
+- assertNotVisible: Открыть сохранённые данные

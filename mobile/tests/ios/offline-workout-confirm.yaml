@@ -1,0 +1,10 @@
+appId: host.exp.Exponent
+---
+- runFlow: restart-offline-workout.yaml
+- extendedWaitUntil:
+    visible: 'В сети'
+    timeout: 25000
+- tapOn: 'Локальная история'
+- extendedWaitUntil:
+    visible: '.*1 подходов · acked · подтверждено сервером.*'
+    timeout: 20000

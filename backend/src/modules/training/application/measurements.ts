@@ -1,12 +1,18 @@
 import * as M from "../domain/models/index.js";
 import type { FileStorage, Repositories, TrainingUnitOfWork } from "../domain/ports.js";
-import { fail, requireCard } from "../domain/rules.js";
+import { fail, requireCard, requireTrainer } from "../domain/rules.js";
 import { privatePhotoUrl } from "./photo-url.js";
 
 async function owned(r: Repositories, actor: M.Actor, id: string) {
   const m = await r.measurements.get(id);
   if (!m || m.user_id !== actor.id) return fail("not_found", "Measurement not found");
   return m;
+}
+async function subject(r: Repositories, actor: M.Actor, client: string | null) {
+  if (!client) return { user: actor.id, key: actor.id };
+  requireTrainer(actor);
+  const card = requireCard(actor, await r.clients.get(client), true);
+  return { user: card.user_id, key: card.user_id ?? card.id };
 }
 export class MeasurementApplication {
   constructor(
@@ -15,8 +21,26 @@ export class MeasurementApplication {
     private readonly uuid: () => string,
     private readonly maxBytes: number,
   ) {}
+  private async write<T>(
+    actor: M.Actor,
+    client: string | null,
+    id: string,
+    work: (r: Repositories, target: { user: string | null; key: string }) => Promise<T>,
+  ) {
+    const initial = await this.uow.run([], (r) => subject(r, actor, client));
+    return this.uow.run(
+      [`measurement:${id}`, `measurements:${initial.key}`, ...(client ? [`card:${client}`] : [])],
+      async (r) => {
+        const target = await subject(r, actor, client);
+        if (target.key !== initial.key)
+          fail("conflict", "Client account changed; retry the request");
+        return work(r, target);
+      },
+    );
+  }
   private async view(r: Repositories, actor: M.Actor, m: M.Measurement) {
-    const { user_id, ...value } = m;
+    const { user_id, trainer_client_id: _card, ...value } = m;
+    void _card;
     const photos =
       user_id === actor.id
         ? (await r.measurements.photos(m.id)).map((p) => ({
@@ -28,10 +52,7 @@ export class MeasurementApplication {
   }
   list(actor: M.Actor, client: string | null, limit: number, offset: number) {
     return this.uow.run([], async (r) => {
-      const user = client
-        ? requireCard(actor, await r.clients.get(client), true).user_id
-        : actor.id;
-      if (!user) return { items: [], total: 0 };
+      const { key: user } = await subject(r, actor, client);
       const result = await r.measurements.list(user, client, limit, offset);
       return {
         items: await Promise.all(result.items.map((m) => this.view(r, actor, m))),
@@ -42,30 +63,45 @@ export class MeasurementApplication {
   get(actor: M.Actor, id: string) {
     return this.uow.run([], async (r) => this.view(r, actor, await owned(r, actor, id)));
   }
-  create(actor: M.Actor, input: M.MeasurementDraft) {
+  create(actor: M.Actor, input: M.MeasurementDraft, client: string | null = null) {
     if (!M.measurementFields.some((f) => input[f] !== null) && !input.custom_values.length)
       fail("validation_error", "At least one measurement field is required");
     const id = input.id ?? this.uuid();
-    return this.uow.run([`measurement:${id}`, `measurements:${actor.id}`], async (r) => {
+    return this.write(actor, client, id, async (r, target) => {
       const existing = await r.measurements.get(id);
       if (existing) {
-        if (existing.user_id !== actor.id) fail("forbidden", "Measurement belongs to another user");
+        if (
+          existing.user_id !== target.user ||
+          (!target.user && existing.trainer_client_id !== client)
+        )
+          fail("forbidden", "Measurement belongs to another user");
         return { value: await this.view(r, actor, existing), created: false };
       }
-      const clash = await r.measurements.byDate(actor.id, input.date);
+      const clash = await r.measurements.byDate(target.key, input.date);
       if (clash)
         fail("measurement_date_conflict", "A measurement for this date already exists", {
           existing_id: clash.id,
           date: input.date,
         });
-      await r.measurements.create(actor.id, { ...input, id });
+      await r.measurements.create(
+        target.user,
+        { ...input, id },
+        actor.id,
+        target.user ? undefined : (client ?? undefined),
+      );
       return { value: await this.view(r, actor, (await r.measurements.get(id))!), created: true };
     });
   }
-  update(actor: M.Actor, id: string, input: M.MeasurementDraft) {
-    return this.uow.run([`measurement:${id}`, `measurements:${actor.id}`], async (r) => {
-      await owned(r, actor, id);
-      const clash = await r.measurements.byDate(actor.id, input.date);
+  update(actor: M.Actor, id: string, input: M.MeasurementDraft, client: string | null = null) {
+    return this.write(actor, client, id, async (r, target) => {
+      const record = await r.measurements.get(id);
+      if (
+        !record ||
+        record.user_id !== target.user ||
+        (!target.user && record.trainer_client_id !== client)
+      )
+        fail("not_found", "Measurement not found");
+      const clash = await r.measurements.byDate(target.key, input.date);
       if (clash && clash.id !== id)
         fail("measurement_date_conflict", "A measurement for this date already exists", {
           existing_id: clash.id,
@@ -89,10 +125,8 @@ export class MeasurementApplication {
   }
   fields(actor: M.Actor, client: string | null) {
     return this.uow.run([], async (r) => {
-      const user = client
-        ? requireCard(actor, await r.clients.get(client), true).user_id
-        : actor.id;
-      return user ? r.measurements.fields(user) : [];
+      const target = await subject(r, actor, client);
+      return r.measurements.fields(target.key);
     });
   }
   setField(actor: M.Actor, input: M.CustomField) {

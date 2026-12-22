@@ -76,6 +76,7 @@ describe("training domain boundaries", () => {
       weight,
       reps: 10,
       performed_at: time,
+      updated_at: time,
       local_date: "2026-09-09",
       exercise_id: "exercise",
       name: "Press",

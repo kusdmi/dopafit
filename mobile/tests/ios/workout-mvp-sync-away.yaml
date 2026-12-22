@@ -1,0 +1,13 @@
+appId: host.exp.Exponent
+---
+# Run after an offline finish and restoring the disposable API. The host test
+# checks the workout exists on the server before the next flow opens History.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 25000
+- extendedWaitUntil:
+    visible: Мои программы
+    timeout: 15000
+- assertNotVisible: История тренировок
+- assertNotVisible: Продолжить тренировку

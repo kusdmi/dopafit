@@ -1,0 +1,37 @@
+appId: host.exp.Exponent
+---
+# API restored after critical-parity-cold.yaml. The other client gets neither local nor server rows.
+- runFlow: critical-parity-restart.yaml
+- extendedWaitUntil:
+    visible: Выйти
+    timeout: 30000
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: other-${PARITY_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn:
+    id: nav-history
+- assertVisible: Нет завершённых тренировок
+- scrollUntilVisible:
+    element: Нет завершённых тренировок
+    direction: DOWN
+- assertNotVisible: Серверная запись
+- scrollUntilVisible:
+    element: Назначения
+    direction: UP
+- tapOn: Назначения
+- tapOn:
+    id: calendar-day-${PARITY_DATE}
+- assertVisible: Нет тренировок в этот день.
+- assertNotVisible:
+    id: client-event-${PARITY_EVENT}
+- tapOn: Закрыть
+- tapOn:
+    id: nav-account
+- tapOn: Выйти

@@ -24,7 +24,7 @@ const PREMIUM = {
   managed_clients: 50,
 };
 type Limits = typeof FREE;
-type Draft = { days: { slots: { exercises: unknown[] }[] }[] };
+type Draft = { days: { slots: { kind?: string; exercises: unknown[] }[] }[] };
 interface Resource {
   id: string;
   name: string;
@@ -51,7 +51,9 @@ export function compatible(program: Draft, limits: Limits): boolean {
     program.days.every(
       (d) =>
         d.slots.length <= limits.exercises &&
-        d.slots.every((s) => s.exercises.length <= limits.alternatives + 1),
+        d.slots.every(
+          (s) => s.kind === "drop_set" || s.exercises.length <= limits.alternatives + 1,
+        ),
     )
   );
 }
@@ -99,8 +101,20 @@ export class PgEntitlements {
       sql`select pg_advisory_xact_lock(hashtextextended(${`entitlements:${user}`},0))`,
     );
   }
-  async state(user: string) {
-    await this.lock(user);
+  async receivedWorkoutWindow(user: string, program: Draft) {
+    const { now, active } = await this.plan(user);
+    // Received copies do not claim a slot in the recipient's free own-program
+    // selection. They may be used within free size limits, or with Premium.
+    if (!active && !compatible(program, FREE)) return null;
+    const planEnd = active?.ends_at ? new Date(active.ends_at).getTime() : Infinity;
+    const expires = Math.min(now.getTime() + 15 * 60_000, planEnd);
+    return {
+      rule: active ? ("active_subscription" as const) : ("free_compatible" as const),
+      server_time: now.toISOString(),
+      expires_at: new Date(expires).toISOString(),
+    };
+  }
+  private async plan(user: string) {
     const now = this.now();
     const subscriptions = await this.rows<{
       id: string;
@@ -117,15 +131,20 @@ export class PgEntitlements {
         (s.ends_at === null || new Date(s.ends_at) > now),
     );
     const latest = subscriptions.find((s) => s.ends_at !== null && new Date(s.ends_at) <= now);
+    return { now, active, latest };
+  }
+  async state(user: string) {
+    await this.lock(user);
+    const { now, active, latest } = await this.plan(user);
     const limits = active ? PREMIUM : FREE;
     const programs = await this
       .rows<Resource>(sql`select p.id,p.name,p.assigned_client_id client_id,
       (not exists(select 1 from program_days d where d.program_id=p.id and d.deleted_at is null group by d.program_id having count(*)>3)
       and not exists(select 1 from program_slots s join program_days d on d.id=s.day_id where d.program_id=p.id and d.deleted_at is null and s.deleted_at is null group by d.id having count(*)>5)
-      and not exists(select 1 from program_slot_exercises v join program_slots s on s.id=v.slot_id join program_days d on d.id=s.day_id where d.program_id=p.id and d.deleted_at is null and s.deleted_at is null and v.deleted_at is null group by s.id having count(*)>3)) compatible
+      and not exists(select 1 from program_slot_exercises v join program_slots s on s.id=v.slot_id join program_days d on d.id=s.day_id where d.program_id=p.id and d.deleted_at is null and s.deleted_at is null and s.kind='exercise' and v.deleted_at is null group by s.id having count(*)>3)) compatible
       from programs p where p.deleted_at is null and ((p.owner_id=${user} and p.assigned_by is null and p.for_trainer_client_id is null) or (p.assigned_by=${user} and exists(select 1 from trainer_clients ac where ac.id=p.assigned_client_id and ac.status!='unlinked'))) order by p.created_at,p.id`);
     const clients = await this.rows<Client>(
-      sql`select c.id,coalesce(p.full_name,m.display_name,'') name,c.user_id is not null registered from trainer_clients c left join user_profiles p on p.user_id=c.user_id left join managed_clients m on m.id=c.managed_client_id where c.trainer_id=${user} and c.status!='unlinked' order by c.created_at,c.id`,
+      sql`select c.id,coalesce(p.full_name,m.display_name,'') name,c.user_id is not null registered from trainer_clients c left join user_profiles p on p.user_id=c.user_id and c.status='active' left join managed_clients m on m.id=c.managed_client_id where c.trainer_id=${user} and c.status!='unlinked' order by c.created_at,c.id`,
     );
     const cycle = latest
       ? `${latest.id}:${new Date(latest.ends_at!).toISOString()}`

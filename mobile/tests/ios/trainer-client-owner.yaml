@@ -1,0 +1,28 @@
+appId: host.exp.Exponent
+---
+# After trainer-client-confirm: same storage, different account.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 25000
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: other-${PAIR_TAG}@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- tapOn: Полученные
+- extendedWaitUntil:
+    visible: Нет полученных программ в сохранённом каталоге.
+    timeout: 15000
+- assertNotVisible: ${COACH_PROGRAM}
+- assertNotVisible: Открыть полученную программу
+- tapOn:
+    id: nav-history
+- assertVisible: Нет завершённых тренировок
+- assertNotVisible: 'Подтверждено сервером.*'
+- tapOn: Выйти

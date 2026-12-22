@@ -37,10 +37,10 @@ const selection = (user: string) =>
   sql`select e.*,exists(select 1 from exercise_favorites f where f.exercise_id=e.id and f.user_id=${user}) is_favorite,exists(select 1 from exercise_shares s where s.exercise_id=e.id and s.user_id=${user}) is_shared from exercises e`;
 export class PgCatalogRepository implements CatalogRepository {
   constructor(private readonly db: Executor) {}
-  categories(user: string) {
+  categories(user: string, favorites: boolean) {
     return rows<M.Category>(
       this.db,
-      sql`select c.id,c.name,c.slug,c.emoji,c.image_key image_url,(select count(*)::int from exercises e where e.category_id=c.id and ${visible(user)}) exercise_count from exercise_categories c order by c.position,c.name`,
+      sql`select c.id,c.name,c.slug,c.emoji,c.image_key image_url,(select count(*)::int from exercises e where e.category_id=c.id and ${visible(user)} ${favorites ? sql`and exists(select 1 from exercise_favorites f where f.exercise_id=e.id and f.user_id=${user})` : sql``}) exercise_count from exercise_categories c order by c.position,c.name`,
     );
   }
   async list(

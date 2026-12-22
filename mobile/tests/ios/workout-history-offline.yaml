@@ -1,0 +1,18 @@
+appId: host.exp.Exponent
+---
+# Run after workout-history-prepare with the fixture API stopped and Metro still on.
+- runFlow: auth-cold-offline.yaml
+- runFlow: restart-auth-screen.yaml
+- tapOn: 'Local workout history \(dev\)'
+- assertVisible: 'Локальная история закрыта.'
+- assertNotVisible: pending
+- tapOn: Open saved local data
+- extendedWaitUntil:
+    visible: pending
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Нет в доступном локальном каталоге'
+    timeout: 15000
+- assertNotVisible: 'Онлайн: серверная сессия подтверждена'
+- tapOn: Refresh local history
+- assertVisible: pending

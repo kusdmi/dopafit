@@ -64,10 +64,12 @@ export const users = pgTable(
     email: varchar("email", { length: 255 }),
     phone: varchar("phone", { length: 20 }),
     password_hash: varchar("password_hash", { length: 255 }),
+    auth_version: integer("auth_version").notNull().default(0),
     role: varchar("role", { length: 30, enum: ["client", "trainer"] }).notNull(),
     referral_code: varchar("referral_code", { length: 16 }).notNull(),
     email_verified: boolean("email_verified").notNull().default(false),
     phone_verified: boolean("phone_verified").notNull().default(false),
+    onboarding_completed: boolean("onboarding_completed").notNull().default(false),
     login_method: varchar("login_method", { length: 30, enum: ["code", "password", "two_factor"] })
       .notNull()
       .default("code"),
@@ -580,6 +582,10 @@ export const program_days = pgTable(
 export const program_slots = pgTable(
   "program_slots",
   {
+    kind: varchar("kind", { length: 12 })
+      .$type<"exercise" | "drop_set">()
+      .notNull()
+      .default("exercise"),
     day_id: uuid("day_id")
       .notNull()
       .references(() => program_days.id, { onDelete: "cascade" }),
@@ -767,6 +773,9 @@ export const calendar_event_clients = pgTable(
     client_id: uuid("client_id")
       .notNull()
       .references(() => trainer_clients.id, { onDelete: "cascade" }),
+    received_program_id: uuid("received_program_id").references(() => programs.id, {
+      onDelete: "set null",
+    }),
     id: uuid("id").defaultRandom().primaryKey(),
     created_at: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
@@ -807,9 +816,10 @@ export const custom_measurement_fields = pgTable(
 export const measurements = pgTable(
   "measurements",
   {
-    user_id: uuid("user_id")
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    user_id: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
+    trainer_client_id: uuid("trainer_client_id").references(() => trainer_clients.id, {
+      onDelete: "cascade",
+    }),
     date: date("date").notNull(),
     height: numeric("height", { precision: 5, scale: 1, mode: "number" }),
     weight: numeric("weight", { precision: 5, scale: 1, mode: "number" }),
@@ -838,7 +848,13 @@ export const measurements = pgTable(
       .defaultNow()
       .$onUpdate(() => new Date()),
   },
-  (t) => [unique("uq_measurements_user_id").on(t.user_id, t.date)],
+  (t) => [
+    unique("uq_measurements_user_id").on(t.user_id, t.date),
+    uniqueIndex("uq_measurements_managed_date")
+      .on(t.trainer_client_id, t.date)
+      .where(sql`user_id is null`),
+    check("ck_measurements_subject", sql`user_id is not null or trainer_client_id is not null`),
+  ],
 );
 
 export const measurement_photos = pgTable(

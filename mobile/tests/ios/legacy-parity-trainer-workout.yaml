@@ -1,0 +1,147 @@
+appId: host.exp.Exponent
+---
+- runFlow: legacy-parity-sign-in.yaml
+- tapOn: Связи
+- scrollUntilVisible:
+    element: '^Карточка клиента, .+'
+    direction: DOWN
+- tapOn:
+    text: '^Карточка клиента, .+'
+    index: 0
+- scrollUntilVisible:
+    element: Провести тренировку за клиента
+    direction: DOWN
+- tapOn: Провести тренировку за клиента
+- scrollUntilVisible:
+    element:
+      id: mvp-download-${COACH_PROGRAM}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-download-${COACH_PROGRAM}
+- extendedWaitUntil:
+    visible:
+      id: mvp-open-${COACH_PROGRAM}
+    timeout: 15000
+- tapOn:
+    id: mvp-open-${COACH_PROGRAM}
+- tapOn: Coach day · 1 упр.
+- scrollUntilVisible:
+    element: Начать тренировку за клиента
+    direction: DOWN
+    centerElement: true
+- tapOn: Начать тренировку за клиента
+- scrollUntilVisible:
+    element:
+      id: client-workout-scope
+    direction: UP
+- assertVisible: Запись тренером за клиента
+- scrollUntilVisible:
+    element:
+      id: mvp-reps-${COACH_SLOT}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-reps-${COACH_SLOT}
+- inputText: '8'
+- tapOn: Готово
+- tapOn:
+    id: mvp-weight-${COACH_SLOT}
+- inputText: '31'
+- tapOn: Готово
+- scrollUntilVisible:
+    element:
+      id: mvp-record-${COACH_SLOT}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-record-${COACH_SLOT}
+- scrollUntilVisible:
+    element: '^Программы$'
+    direction: UP
+- tapOn:
+    id: nav-programs
+- scrollUntilVisible:
+    element:
+      id: mvp-open-${COACH_PROGRAM}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-open-${COACH_PROGRAM}
+- tapOn: Coach day · 1 упр.
+- scrollUntilVisible:
+    element: '^Начать тренировку$'
+    direction: DOWN
+    centerElement: true
+- tapOn: '^Начать тренировку$'
+- scrollUntilVisible:
+    element:
+      id: mvp-reps-${COACH_SLOT}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-reps-${COACH_SLOT}
+- inputText: '8'
+- tapOn: Готово
+- tapOn:
+    id: mvp-weight-${COACH_SLOT}
+- inputText: '32'
+- tapOn: Готово
+- scrollUntilVisible:
+    element:
+      id: mvp-record-${COACH_SLOT}
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: mvp-record-${COACH_SLOT}
+- scrollUntilVisible:
+    element: '1. 8 повт. × 32 кг'
+    direction: UP
+- stopApp
+- openLink: 'exp://127.0.0.1:4207/--/workout/programs'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|^DopaFit$'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Тренировки \(dev\)'
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 25000
+- tapOn: '^Продолжить$'
+- scrollUntilVisible:
+    element: 'За клиента · Coach day'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'За клиента · Coach day'
+- scrollUntilVisible:
+    element: '1. 8 повт. × 31 кг'
+    direction: DOWN
+- assertNotVisible: '1. 8 повт. × 32 кг'
+- scrollUntilVisible:
+    element: Завершить тренировку
+    direction: DOWN
+    centerElement: true
+- tapOn: Завершить тренировку
+- runFlow:
+    when:
+      visible: Завершить с записанными подходами
+    commands:
+      - scrollUntilVisible:
+          element: Завершить с записанными подходами
+          direction: DOWN
+          centerElement: true
+      - tapOn: Завершить с записанными подходами
+- scrollUntilVisible:
+    element: 'Подтверждено сервером · №.*'
+    direction: DOWN
+- scrollUntilVisible:
+    element: '^Продолжить$'
+    direction: UP
+- tapOn: '^Продолжить$'
+- scrollUntilVisible:
+    element: '1. 8 повт. × 32 кг'
+    direction: DOWN
+- assertNotVisible: Запись тренером за клиента

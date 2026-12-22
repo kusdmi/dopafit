@@ -1,0 +1,78 @@
+appId: host.exp.Exponent
+---
+# Seed with `bash mobile/scripts/seed-sign-in-test.sh ios510` on the disposable API.
+- runFlow: restart-workout-mvp.yaml
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: password-ios510@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+# Native cold relaunch must use SecureStore/refresh, without reentering credentials.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Выйти
+- tapOn: Войти по коду
+- tapOn:
+    id: mvp-contact
+- inputText: otp-ios510@dopafit.dev
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Введите код
+    timeout: 15000
+- assertNotVisible: Мои программы
+- runFlow: submit-sign-in-code.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: password2fa-ios510@dopafit.dev
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Подтвердите вход кодом
+    timeout: 15000
+- assertNotVisible: Мои программы
+- assertNotVisible: В сети
+- runFlow: submit-sign-in-code.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Выйти
+- tapOn: Войти по коду
+- tapOn:
+    id: mvp-contact
+- inputText: otp2fa-ios510@dopafit.dev
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Введите код
+    timeout: 15000
+- runFlow: submit-sign-in-code.yaml
+- extendedWaitUntil:
+    visible: Введите пароль
+    timeout: 15000
+- assertNotVisible: Мои программы
+- assertNotVisible: В сети
+- tapOn:
+    id: mvp-password
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Выйти
+- assertVisible: Вход по паролю
+- assertNotVisible: Мои программы

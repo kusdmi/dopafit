@@ -38,6 +38,9 @@ export class AuthRegistration {
     return this.core.run(async (repo) => {
       await this.core.guard(repo, email, "register", ip, data);
       let user = await repo.getByContact(email);
+      // Lock and recheck only a draft that could actually be reused.
+      if (user && !user.email_verified && !user.password_hash)
+        user = await repo.getByContact(email, true);
       if (user && (user.email_verified || user.password_hash))
         // `conflict` alone cannot say WHICH contact collided, so the machine-readable
         // reason carries that — the client localizes off it (see
@@ -52,10 +55,12 @@ export class AuthRegistration {
           email,
           phone: null,
           password_hash: null,
+          auth_version: 0,
           role: data.role,
           referral_code: this.core.security.referralCode(),
           email_verified: false,
           phone_verified: false,
+          onboarding_completed: false,
           login_method: "code",
           personal_data_consent_at: this.core.now(),
           verification_deadline_at: this.core.seconds(
@@ -93,7 +98,7 @@ export class AuthRegistration {
   async registerVerify(data: { email: string; code: string }) {
     const result = await this.core.run(async (repo) => {
       const email = normalizeContact(data.email);
-      const user = await repo.getByContact(email);
+      const user = await repo.getByContact(email, true);
       if (!user)
         throw new AppError("not_found", "Verification code not found or expired", {
           reason: "verification_code_expired",

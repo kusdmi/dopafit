@@ -6,7 +6,17 @@
 	request_body {
 		max_size 60MB
 	}
-	reverse_proxy app:8000
+	# Extensionless Metro assets must not fall through to the HTML shell, even
+	# when opened as a document. API requests keep their original headers.
+	@assets path /assets /assets/* /_expo /_expo/* /icons /icons/*
+	# Other Compose projects on this network also register the service alias `app`.
+	# Use the production container name (project dopafit, service app, replica 1).
+	route {
+		reverse_proxy @assets dopafit-app-1:8000 {
+			header_up Accept */*
+		}
+		reverse_proxy dopafit-app-1:8000
+	}
 }
 
 # Extra site blocks (alias redirects etc.) live on the VPS in ~/dopafit/conf.d,

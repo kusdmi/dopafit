@@ -1,0 +1,20 @@
+appId: host.exp.Exponent
+---
+- runFlow: restart-offline-workout.yaml
+- tapOn: 'Открыть сохранённые данные'
+- extendedWaitUntil:
+    visible:
+      id: pilot-active
+    timeout: 20000
+- assertVisible: 'Alternative: 7 × 12 кг'
+- scrollUntilVisible:
+    element:
+      text: 'Завершить локально'
+    direction: DOWN
+    centerElement: true
+- tapOn: 'Завершить локально'
+- scrollUntilVisible:
+    element:
+      text: '.*1 подходов · pending.*'
+    direction: UP
+- assertVisible: '.*1 подходов · pending.*'

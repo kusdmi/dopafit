@@ -1,0 +1,27 @@
+appId: host.exp.Exponent
+---
+# Run after auth-cold-online with the fixture API online and WORKOUT_TEST_PASSWORD.
+- runFlow: restart-auth-screen.yaml
+- waitForAnimationToEnd
+- tapOn: 'Local workout history \(dev\)'
+- tapOn: Test account
+- inputText: 'client@dopafit.dev'
+- tapOn: Test password
+- inputText: '${WORKOUT_TEST_PASSWORD}'
+- tapOn: Sign in
+- extendedWaitUntil:
+    visible: 'acked #[0-9]+'
+    timeout: 20000
+- tapOn: Sign out
+- assertNotVisible: 'acked #[0-9]+'
+- tapOn: Test account
+- inputText: 'trainer@dopafit.dev'
+- tapOn: Test password
+- inputText: '${WORKOUT_TEST_PASSWORD}'
+- tapOn: Sign in
+- extendedWaitUntil:
+    visible: 'Нет локально завершённых тренировок.'
+    timeout: 20000
+- assertNotVisible: 'acked #[0-9]+'
+- tapOn: Sign out
+- assertVisible: 'Локальная история закрыта.'

@@ -1,0 +1,13 @@
+appId: host.exp.Exponent
+---
+# After trainer-client-offline, with the disposable API restored.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 25000
+- tapOn:
+    id: nav-history
+- extendedWaitUntil:
+    visible: 'Подтверждено сервером · №.*'
+    timeout: 25000
+- assertVisible: '1 подх. · 8 повт. · 96 кг × повт.'

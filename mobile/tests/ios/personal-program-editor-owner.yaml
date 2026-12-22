@@ -1,0 +1,28 @@
+appId: host.exp.Exponent
+---
+# Run after offline with the disposable API available again.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Выйти
+    timeout: 20000
+- tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: ${OTHER_CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- extendedWaitUntil:
+    visible: 'В каталоге нет собственных личных программ.'
+    timeout: 20000
+- assertNotVisible: Editor iOS
+- assertNotVisible: Продолжить тренировку
+- openLink: 'exp://127.0.0.1:4202/--/workout/editor?programId=${EDITOR_PROGRAM_ID}'
+- extendedWaitUntil:
+    visible: 'Программа или выбранное упражнение больше недоступны на сервере.'
+    timeout: 20000
+- assertNotVisible:
+    id: editor-name

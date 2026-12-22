@@ -96,11 +96,18 @@ export function measurementsEndpoints(measurements: MeasurementApplication): End
       path: "/api/v1/measurements",
       operationId: "measurements_create_measurement",
       summary: "Create Measurement",
+      description:
+        "Without client_id saves the caller's own measurement. With a trainer-client card UUID, only the owning trainer of an active card may save numerical measurements, including for a managed client without an account. Photos remain private. A date conflict requires an explicit update.",
+      query: z.object({ client_id: z.string().uuid().optional() }),
       body: s.MeasurementCreate,
       ok: s.MeasurementOut,
       created: { schema: s.MeasurementOut, description: "Measurement created" },
       handler: async (input) => {
-        const result = await measurements.create(actor(input), measurement(input.body));
+        const result = await measurements.create(
+          actor(input),
+          measurement(input.body),
+          nullableString(input.query.client_id),
+        );
         return endpointResponse(result.value, result.created ? 201 : 200);
       },
     }),
@@ -110,11 +117,19 @@ export function measurementsEndpoints(measurements: MeasurementApplication): End
       path: "/api/v1/measurements/{measurement_id}",
       operationId: "measurements_update_measurement",
       summary: "Update Measurement",
+      description:
+        "With client_id the owning trainer of an active card may update the client's numerical measurement. This does not change or grant access to photos.",
+      query: z.object({ client_id: z.string().uuid().optional() }),
       params: z.object({ measurement_id: z.string().uuid() }),
       body: s.MeasurementCreate,
       ok: s.MeasurementOut,
       handler: async (input) =>
-        measurements.update(actor(input), id(input, "measurement_id"), measurement(input.body)),
+        measurements.update(
+          actor(input),
+          id(input, "measurement_id"),
+          measurement(input.body),
+          nullableString(input.query.client_id),
+        ),
     }),
     endpoint({
       ...measurementsPolicy,
@@ -133,7 +148,7 @@ export function measurementsEndpoints(measurements: MeasurementApplication): End
       operationId: "measurements_list_custom_fields",
       summary: "List Custom Fields",
       description:
-        "List custom measurement field definitions.\n\nWithout *client_id* returns the authenticated user's own fields.\nWith *client_id* (a TrainerClient card UUID) returns the linked client's\nfields; the caller must be the card's owning trainer and the card must have\na real linked account (stubs return an empty list).\nPeriod logic is not applied — custom fields are configuration, not time-\nstamped entities.",
+        "List custom measurement field definitions, supplemented by recorded slots. Without client_id returns the authenticated user's fields. With a TrainerClient card UUID returns the active client's fields, including recorded fields of managed clients without an account. Only the owning trainer may access them. Relationship periods are not applied.",
       query: z.object({ client_id: z.union([z.string().uuid(), z.null()]).optional() }),
       ok: z.array(s.CustomFieldOut),
       handler: async (i) => measurements.fields(actor(i), nullableString(i.query.client_id)),

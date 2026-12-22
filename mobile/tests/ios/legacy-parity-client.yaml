@@ -1,0 +1,25 @@
+appId: host.exp.Exponent
+---
+- runFlow: legacy-parity-sign-in.yaml
+- tapOn: Связи
+- scrollUntilVisible:
+    element: Добавить клиента
+    direction: DOWN
+- tapOn: Добавить клиента
+- scrollUntilVisible:
+    element:
+      id: managed-card-name
+    direction: DOWN
+- tapOn:
+    id: managed-card-name
+- inputText: Parity Managed iOS
+- pressKey: Enter
+- scrollUntilVisible:
+    element: Создать профиль
+    direction: DOWN
+- tapOn: Создать профиль
+- tapOn: Открыть карточку
+- scrollUntilVisible:
+    element: Parity Managed iOS
+    direction: DOWN
+- assertVisible: Parity Managed iOS

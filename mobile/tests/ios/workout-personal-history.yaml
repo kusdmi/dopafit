@@ -1,0 +1,40 @@
+appId: host.exp.Exponent
+---
+# Restore the API after workout-personal-offline.yaml. Logs out for workout-mvp-owner.yaml.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 25000
+- tapOn:
+    id: nav-history
+- extendedWaitUntil:
+    visible: 'Подтверждено сервером · №.*'
+    timeout: 25000
+- assertVisible: '1 подх. · 8 повт. · 120 кг × повт.'
+- scrollUntilVisible:
+    element: Данные при подтверждении
+    direction: DOWN
+- assertVisible: 'Alternative · мин. 15 кг.*'
+- scrollUntilVisible:
+    element: Обновить сводку сервера
+    direction: DOWN
+- tapOn: Обновить сводку сервера
+- assertVisible: Текущая сводка сервера
+- scrollUntilVisible:
+    element: Программы
+    direction: UP
+- tapOn:
+    id: nav-programs
+- tapOn:
+    id: 'mvp-open-${MVP_PROGRAM_ID}'
+- tapOn: MVP day · 2 упр.
+- scrollUntilVisible:
+    element: 'История: Alternative'
+    direction: DOWN
+- tapOn: 'История: Alternative'
+- extendedWaitUntil:
+    visible: '8 повт. × 15 кг'
+    timeout: 15000
+- tapOn: Выйти
+- assertVisible: Вход по паролю
+- assertNotVisible: '8 повт. × 15 кг'

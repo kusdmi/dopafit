@@ -1,0 +1,29 @@
+appId: host.exp.Exponent
+---
+# Expo Go + Metro only: this is not a signed Universal Link/App Link check.
+- stopApp
+- openLink: 'exp://127.0.0.1:4207/--/workout/programs'
+- extendedWaitUntil:
+    visible: 'Программы, тренировки и прогресс.*|Выйти|Вход по паролю'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: 'Программы, тренировки и прогресс.*'
+    commands:
+      - tapOn: 'Тренировки \(dev\)'
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 30000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- openLink: 'exp://127.0.0.1:4207/--/invite/${INVITE_CODE}'
+- extendedWaitUntil:
+    visible: Создайте аккаунт
+    timeout: 30000
+- scrollUntilVisible:
+    element: ${INVITE_CODE}
+    direction: DOWN
+- assertVisible: ${INVITE_CODE}

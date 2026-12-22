@@ -36,7 +36,8 @@ export type MeasurementValues = Record<MeasurementField, number | null> & {
 export type MeasurementDraft = MeasurementValues & { id?: Id | null; date: Day };
 export type Measurement = MeasurementValues & {
   id: Id;
-  user_id: Id;
+  user_id: Id | null;
+  trainer_client_id: Id | null;
   date: Day;
   updated_at: Instant;
 };

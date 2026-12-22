@@ -1,0 +1,32 @@
+appId: host.exp.Exponent
+---
+# Run after online with the disposable API stopped; leave Metro available.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 20000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Editor iOS
+    timeout: 20000
+- tapOn: Открыть программу
+- assertVisible: Локальный допуск действует
+- tapOn: 'Updated day · 1 упр.'
+- scrollUntilVisible:
+    element: Начать тренировку
+    direction: DOWN
+- tapOn: Начать тренировку
+- extendedWaitUntil:
+    visible: АКТИВНАЯ ТРЕНИРОВКА
+    timeout: 20000
+- assertVisible: Updated day
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 20000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- tapOn: Продолжить тренировку
+- assertVisible: Updated day

@@ -1,5 +1,5 @@
 // Calendar domain: personal and client bookings/events.
-import type { Day, Id } from "./shared.js";
+import type { Day, Id, Instant } from "./shared.js";
 
 export interface Event {
   id: Id;
@@ -12,7 +12,18 @@ export interface Event {
   type: "personal" | "with_clients";
   status: "planned" | "completed" | "cancelled";
   workout_session_id: Id | null;
-  clients: { client_id: Id; name: string }[];
+  updated_at: Instant;
+  clients: {
+    client_id: Id;
+    name: string;
+    revoked: boolean;
+    user_id: Id | null;
+    received_program_id: Id | null;
+  }[];
+}
+export interface WorkoutBooking {
+  id: Id;
+  expected_updated_at: Instant;
 }
 export interface EventDraft {
   program_id: Id | null;

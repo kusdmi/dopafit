@@ -35,8 +35,8 @@ export class CatalogApplication {
     private readonly uuid: () => string,
     private readonly limits: { customExercises: number; mediaBytes: number; embedHosts: string[] },
   ) {}
-  categories(actor: M.Actor) {
-    return this.uow.run([], (r) => r.catalog.categories(actor.id));
+  categories(actor: M.Actor, favorites = false) {
+    return this.uow.run([], (r) => r.catalog.categories(actor.id, favorites));
   }
   list(
     actor: M.Actor,

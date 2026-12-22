@@ -53,6 +53,33 @@ describe("contract", () => {
     }
   });
 
+  it("documents the opt-in, nullable, owner- and version-bound workout admission", () => {
+    const contract = createContract(contractEndpoints());
+    const detail = contract.paths?.["/api/v1/programs/{program_id}"]?.get;
+    expect(detail?.parameters).toContainEqual({
+      in: "query",
+      name: "workout_admission",
+      required: false,
+      schema: { type: "boolean" },
+    });
+    const schema = contract.components?.schemas?.ProgramOut;
+    expect(schema).toMatchObject({
+      properties: {
+        workout_admission: {
+          type: ["object", "null"],
+          required: [
+            "user_id",
+            "program_id",
+            "program_updated_at",
+            "server_time",
+            "expires_at",
+            "rule",
+          ],
+        },
+      },
+    });
+  });
+
   it("keeps routes ordered by path and method", () => {
     // The emitted order of `components.schemas` follows registration order, which
     // `inRegistrationOrder` derives by sorting on path and method. Sorting is what makes

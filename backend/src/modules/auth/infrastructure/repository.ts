@@ -28,23 +28,26 @@ import type {
 } from "../domain/ports.js";
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Connection = Database | Transaction;
+const activeRefresh = (hash: string, now: Date) =>
+  and(
+    eq(refresh_tokens.token_hash, hash),
+    isNull(refresh_tokens.revoked_at),
+    gt(refresh_tokens.expires_at, now),
+  );
 export class DrizzleAuthRepository implements AuthRepository {
   constructor(private readonly db: Connection) {}
   async getUser(id: string, lock = false): Promise<User | null> {
     const query = this.db.select().from(users).where(eq(users.id, id)).limit(1);
     return (await (lock ? query.for("update") : query))[0] ?? null;
   }
-  async getByContact(value: string): Promise<User | null> {
+  async getByContact(value: string, lock = false): Promise<User | null> {
     const contact = normalizeContact(value);
-    return (
-      (
-        await this.db
-          .select()
-          .from(users)
-          .where(or(eq(sql`lower(${users.email})`, contact), eq(users.phone, contact)))
-          .limit(1)
-      )[0] ?? null
-    );
+    const query = this.db
+      .select()
+      .from(users)
+      .where(or(eq(sql`lower(${users.email})`, contact), eq(users.phone, contact)))
+      .limit(1);
+    return (await (lock ? query.for("update") : query))[0] ?? null;
   }
   async insertUser(user: User): Promise<void> {
     await this.db.insert(users).values({
@@ -57,9 +60,18 @@ export class DrizzleAuthRepository implements AuthRepository {
       .update(users)
       .set({
         ...user,
+        // A generic account update (including one based on an earlier read) must not change this marker.
+        onboarding_completed: undefined,
+        auth_version: undefined,
         deactivation_reason: user.deactivation_reason as "user_request" | "unverified_email" | null,
       })
       .where(eq(users.id, user.id));
+  }
+  async replacePassword(userId: string, passwordHash: string): Promise<void> {
+    await this.db
+      .update(users)
+      .set({ password_hash: passwordHash, auth_version: sql`${users.auth_version} + 1` })
+      .where(eq(users.id, userId));
   }
   async getProfile(userId: string): Promise<Profile | null> {
     return (
@@ -125,6 +137,9 @@ export class DrizzleAuthRepository implements AuthRepository {
         target: [measurements.user_id, measurements.date],
         set: { height, weight },
       });
+  }
+  async markOnboardingCompleted(userId: string): Promise<void> {
+    await this.db.update(users).set({ onboarding_completed: true }).where(eq(users.id, userId));
   }
   async addCode(code: Code): Promise<void> {
     await this.db.insert(verification_codes).values(code);
@@ -207,19 +222,23 @@ export class DrizzleAuthRepository implements AuthRepository {
   async addRefresh(token: RefreshToken): Promise<void> {
     await this.db.insert(refresh_tokens).values(token);
   }
+  async lockRefreshOwner(hash: string, now: Date): Promise<User | null> {
+    const [row] = await this.db
+      .select({ user: users })
+      .from(refresh_tokens)
+      .innerJoin(users, eq(users.id, refresh_tokens.user_id))
+      .where(activeRefresh(hash, now))
+      .limit(1)
+      .for("update", { of: users });
+    return row?.user ?? null;
+  }
   async validRefresh(hash: string, now: Date): Promise<RefreshToken | null> {
     return (
       (
         await this.db
           .select()
           .from(refresh_tokens)
-          .where(
-            and(
-              eq(refresh_tokens.token_hash, hash),
-              isNull(refresh_tokens.revoked_at),
-              gt(refresh_tokens.expires_at, now),
-            ),
-          )
+          .where(activeRefresh(hash, now))
           .limit(1)
           .for("update")
       )[0] ?? null

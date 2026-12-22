@@ -1,0 +1,100 @@
+appId: host.exp.Exponent
+---
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: 'Выйти|Вход по паролю'
+    timeout: 20000
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: ${MVP_CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: 'mvp-download-${MVP_PROGRAM_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'mvp-download-${MVP_PROGRAM_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'mvp-open-${MVP_PROGRAM_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'mvp-open-${MVP_PROGRAM_ID}'
+- assertVisible: Локальный допуск действует
+- tapOn: MVP day · 2 упр.
+- scrollUntilVisible:
+    element:
+      text: Начать тренировку
+    direction: DOWN
+- tapOn: Начать тренировку
+- extendedWaitUntil:
+    visible: АКТИВНАЯ ТРЕНИРОВКА
+    timeout: 15000
+- scrollUntilVisible:
+    element: Alternative
+    direction: DOWN
+- tapOn: Alternative
+- scrollUntilVisible:
+    element:
+      id: 'mvp-reps-${MVP_SLOT_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'mvp-reps-${MVP_SLOT_ID}'
+- inputText: '0'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-weight-${MVP_SLOT_ID}'
+- inputText: '12'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-record-${MVP_SLOT_ID}'
+- scrollUntilVisible:
+    element:
+      id: mvp-write-error
+    direction: UP
+- assertVisible: 'Подход не записан.*'
+- scrollUntilVisible:
+    element:
+      id: 'mvp-reps-${MVP_SLOT_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'mvp-reps-${MVP_SLOT_ID}'
+- eraseText: 1
+- inputText: '7'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-record-${MVP_SLOT_ID}'
+- scrollUntilVisible:
+    element:
+      text: '1. 7 повт. × 12 кг'
+    direction: UP
+- assertVisible: '1. 7 повт. × 12 кг'
+- scrollUntilVisible:
+    element:
+      id: 'mvp-reps-${MVP_DROP_ID}'
+    direction: DOWN
+- tapOn:
+    id: 'mvp-reps-${MVP_DROP_ID}'
+- inputText: '3'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-weight-${MVP_DROP_ID}'
+- inputText: '20'
+- tapOn: Готово
+- tapOn:
+    id: 'mvp-record-${MVP_DROP_ID}'
+- scrollUntilVisible:
+    element:
+      text: Раунд 1 · часть 2 из 2
+    direction: UP
+- assertVisible: Раунд 1 · часть 2 из 2

@@ -1,6 +1,12 @@
 import type * as M from "../domain/models/index.js";
 import type { Repositories, TrainingUnitOfWork } from "../domain/ports.js";
-import { fail, requireCard, requireTrainer, validateProgram } from "../domain/rules.js";
+import {
+  fail,
+  requireCard,
+  requireTrainer,
+  validateProgram,
+  validateProgramUpdate,
+} from "../domain/rules.js";
 
 export function programView(p: M.Program) {
   return {
@@ -21,6 +27,7 @@ export function programView(p: M.Program) {
           .filter((s) => !s.deleted_at)
           .map((s) => ({
             id: s.id,
+            kind: s.kind,
             position: s.position,
             exercises: s.exercises
               .filter((v) => !v.deleted_at)
@@ -134,6 +141,21 @@ export class ProgramApplication {
       return programView(p);
     });
   }
+  getWithWorkoutAdmission(actor: M.Actor, id: string) {
+    return this.uow.run([`entitlements:${actor.id}`, `program:${id}`], async (r) => {
+      const p = await owned(r, actor, id);
+      if (!p.assigned_by || p.assigned_by === actor.id || p.for_trainer_client_id)
+        return fail("not_found", "Received program not found");
+      const view = programView(p);
+      const window = await r.access?.receivedWorkoutWindow(actor.id, view);
+      return {
+        ...view,
+        workout_admission: window
+          ? { ...window, user_id: actor.id, program_id: p.id, program_updated_at: view.updated_at }
+          : null,
+      };
+    });
+  }
   create(actor: M.Actor, input: M.ProgramDraft) {
     validateProgram(input);
     const id = input.id ?? this.uuid();
@@ -158,6 +180,7 @@ export class ProgramApplication {
         fail("conflict", "Program was changed since it was loaded");
       if (current.assigned_by && current.assigned_by !== actor.id)
         fail("forbidden", "Create an own copy to edit a received program");
+      validateProgramUpdate(current, input);
       await r.access?.program(actor.id, input, id, true, current.assigned_client_id);
       await validateReferences(r, actor, input);
       await r.programs.update(id, input, this.now());
@@ -196,8 +219,11 @@ export class ProgramApplication {
           .map((d) => ({
             slots: d.slots
               .filter((s) => !s.deleted_at)
-              .map((s) => ({ exercises: s.exercises.filter((v) => !v.deleted_at) as unknown[] }))
-              .concat(d.id === day.id ? [{ exercises: [input] }] : []),
+              .map((s) => ({
+                kind: s.kind,
+                exercises: s.exercises.filter((v) => !v.deleted_at) as unknown[],
+              }))
+              .concat(d.id === day.id ? [{ kind: "exercise", exercises: [input] }] : []),
           })),
       };
       await r.access?.program(actor.id, draft, id, true, p.assigned_client_id);
@@ -215,13 +241,33 @@ export class ProgramApplication {
       return programView((await r.programs.get(id))!);
     });
   }
-  share(actor: M.Actor, id: string, client: string) {
+  share(actor: M.Actor, id: string, client: string, booking?: M.WorkoutBooking) {
     requireTrainer(actor);
     return this.uow.run(
-      [`entitlements:${actor.id}`, `program:${id}`, `card:${client}`],
+      [
+        `entitlements:${actor.id}`,
+        `program:${id}`,
+        `card:${client}`,
+        ...(booking ? [`event:${booking.id}`] : []),
+      ],
       async (r) => {
         const source = await owned(r, actor, id);
         const card = requireCard(actor, await r.clients.get(client), true);
+        if (booking) {
+          const event = await r.calendar.get(booking.id);
+          const attendee = event?.clients.find(
+            (guest) => guest.client_id === client && !guest.revoked,
+          );
+          if (!event || event.owner_user_id !== actor.id || !attendee || !card.user_id)
+            return fail("not_found", "Booking not found");
+          if (
+            event.status !== "planned" ||
+            event.program_id !== source.id ||
+            attendee.received_program_id ||
+            Date.parse(event.updated_at) !== Date.parse(booking.expected_updated_at)
+          )
+            return fail("conflict", "Booking changed or already has an assigned copy");
+        }
         const days = source.days
           .filter((d) => !d.deleted_at)
           .map((d) => ({
@@ -230,6 +276,7 @@ export class ProgramApplication {
             slots: d.slots
               .filter((s) => !s.deleted_at)
               .map((s) => ({
+                kind: s.kind,
                 position: s.position,
                 exercises: s.exercises
                   .filter((v) => !v.deleted_at)
@@ -266,6 +313,8 @@ export class ProgramApplication {
             actor.id,
             card.user_id,
           );
+        if (booking && !(await r.calendar.assignCopy(booking, client, copy)))
+          return fail("conflict", "Booking changed");
         return listItem((await r.programs.get(copy))!);
       },
     );

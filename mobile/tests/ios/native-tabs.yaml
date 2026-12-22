@@ -1,0 +1,78 @@
+appId: host.exp.Exponent
+---
+# Local harness on port 8081. If signed out, pass the demo password via -e.
+- stopApp
+- openLink: 'exp://127.0.0.1:8081?__expo_disable_fab=1&__expo_disable_auto_launch=1&__expo_disable_onboarding=1'
+- runFlow:
+    when:
+      visible: '^Open$|^Открыть$'
+    commands:
+      - tapOn: '^Open$|^Открыть$'
+- runFlow:
+    when:
+      visible: '^Continue$'
+    commands:
+      - tapOn: '^Continue$'
+- extendedWaitUntil:
+    visible: '^Далее$|^Войти$|Вход по паролю|Вход в DopaFit|^Главная$|^Программы$'
+    timeout: 40000
+- runFlow:
+    when:
+      visible: '^Далее$'
+    commands:
+      - tapOn: '^Далее$'
+- runFlow:
+    when:
+      visible: '^Регистрация$'
+    commands:
+      - tapOn: '^Войти$'
+- runFlow:
+    when:
+      visible:
+        id: mvp-contact
+    commands:
+      - assertNotVisible:
+          id: nav-programs
+      - runFlow:
+          when:
+            visible: Войти по паролю
+          commands:
+            - tapOn: Войти по паролю
+      - tapOn:
+          id: mvp-contact
+      - inputText: client@dopafit.dev
+      - pressKey: Enter
+      - inputText: ${WORKOUT_TEST_PASSWORD}
+      - pressKey: Enter
+      - runFlow:
+          when:
+            visible: 'Not Now'
+          commands:
+            - tapOn: 'Not Now'
+- extendedWaitUntil:
+    visible:
+      id: nav-programs
+    timeout: 15000
+- tapOn:
+    id: nav-programs
+- assertVisible: '^Программы$'
+- tapOn:
+    id: nav-home
+- assertVisible: Выбрать упражнение для силового прогресса
+- tapOn: 'Открыть календарь, .*'
+- assertVisible: '^Календарь$'
+- tapOn:
+    id: nav-measurements
+- assertVisible: '^Замеры$'
+- tapOn:
+    id: nav-home
+- assertVisible: '^Календарь$'
+- tapOn:
+    id: nav-history
+- assertVisible: Аналитика прогресса
+- tapOn:
+    id: nav-account
+- assertVisible: '^Настройки$'
+- tapOn:
+    id: nav-programs
+- assertVisible: '^Программы$'

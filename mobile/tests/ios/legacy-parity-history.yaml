@@ -1,0 +1,26 @@
+appId: host.exp.Exponent
+---
+- runFlow: legacy-parity-sign-in.yaml
+- tapOn:
+    id: nav-history
+- scrollUntilVisible:
+    element: Серверная запись
+    direction: DOWN
+    visibilityPercentage: 80
+- scrollUntilVisible:
+    element: Показать подходы
+    direction: DOWN
+    centerElement: true
+- tapOn: Показать подходы
+- scrollUntilVisible:
+    element: Parity press · 8 повт. × 54 кг
+    direction: DOWN
+- scrollUntilVisible:
+    element: История варианта
+    direction: DOWN
+    centerElement: true
+- tapOn: История варианта
+- scrollUntilVisible:
+    element: '8 повт. × 54 кг'
+    direction: DOWN
+- assertVisible: '8 повт. × 54 кг'

@@ -1,0 +1,36 @@
+appId: host.exp.Exponent
+---
+# Requires isolated API started with WORKOUT_TEST_REQUIRE_CAPTCHA=1 and no saved owner.
+- runFlow: restart-workout-mvp.yaml
+- tapOn: Назад
+- tapOn: Регистрация
+- tapOn:
+    id: account-name
+- inputText: Expo Native CAPTCHA
+- tapOn:
+    id: account-email
+- inputText: captcha-native-ios516@dopafit.dev
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: 'Проверка «Я не робот» обязательна и недоступна здесь.*'
+    timeout: 15000
+- assertNotVisible: Мои программы
+- tapOn: Отмена
+- tapOn: Назад
+- tapOn: Войти
+- tapOn: Войти по паролю
+- assertVisible: Вход по паролю
+- scrollUntilVisible:
+    element: Забыли пароль?
+    direction: DOWN
+- tapOn: Забыли пароль?
+- tapOn:
+    id: account-email
+- inputText: captcha-native-ios516@dopafit.dev
+- pressKey: Enter
+- tapOn: Далее
+- extendedWaitUntil:
+    visible: 'Проверка «Я не робот» обязательна и недоступна здесь.*'
+    timeout: 15000
+- assertNotVisible: Введите код

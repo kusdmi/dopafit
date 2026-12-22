@@ -1,0 +1,98 @@
+appId: host.exp.Exponent
+---
+# Fresh accounts from seed-trainer-client-test.sh; MEASURE_CONTACT and OTHER_CONTACT must differ.
+- runFlow: restart-workout-mvp.yaml
+- runFlow:
+    when:
+      visible: Выйти
+    commands:
+      - tapOn: Выйти
+- tapOn:
+    id: mvp-contact
+- inputText: ${MEASURE_CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Замеры
+- assertVisible: Пока нет замеров.
+- tapOn: 'Дата, .*'
+- tapOn:
+    id: measurement-date-input
+- eraseText: 10
+- inputText: '2025-09-18'
+- tapOn: Выбрать дату
+- waitForAnimationToEnd
+- tapOn:
+    id: measurement-weight
+- waitForAnimationToEnd
+- inputText: '77.5'
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: save-measurement
+    direction: DOWN
+- tapOn:
+    id: save-measurement
+- extendedWaitUntil:
+    visible: 'Вес: 77,5 кг'
+    timeout: 15000
+- tapOn: Открыть динамику
+- extendedWaitUntil:
+    visible:
+      id: measurement-chart
+    timeout: 10000
+- assertVisible: 'Последнее: 77,5 кг · 18.09.2025'
+- assertVisible: Минимум
+- tapOn: К замерам
+- tapOn: Открыть замер
+- scrollUntilVisible:
+    element: 'Добавить фото: Спереди'
+    direction: DOWN
+- tapOn: 'Добавить фото: Спереди'
+# Copy the synthetic fixture named dopafit-ios514.png into “On My iPhone” before the run.
+- runFlow:
+    when:
+      notVisible:
+        id: 'dopafit-ios514, png'
+    commands:
+      - tapOn: 'Browse|Обзор'
+      - tapOn: 'On My iPhone|На iPhone'
+- tapOn:
+    id: 'dopafit-ios514, png'
+- extendedWaitUntil:
+    visible: Фото загружено.
+    timeout: 15000
+- scrollUntilVisible:
+    element: 'Открыть фото: Спереди'
+    direction: DOWN
+- tapOn: 'Открыть фото: Спереди'
+- scrollUntilVisible:
+    element:
+      id: measurement-photo-opened
+    direction: DOWN
+- assertVisible: 'Фото открыто: Спереди'
+- tapOn: Настройки
+- scrollUntilVisible:
+    element: Выйти
+    direction: UP
+- tapOn: Выйти
+- assertVisible: Выйти из аккаунта?
+- tapOn:
+    id: settings-confirm-logout
+- tapOn:
+    id: mvp-contact
+- inputText: ${OTHER_CONTACT}
+- pressKey: Enter
+- inputText: ${WORKOUT_TEST_PASSWORD}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: В сети
+    timeout: 15000
+- tapOn: Замеры
+- assertVisible: Пока нет замеров.
+- assertNotVisible: 'Вес: 77,5 кг'
+- assertNotVisible:
+    id: measurement-private-photo

@@ -1,0 +1,29 @@
+appId: host.exp.Exponent
+---
+# Start after workout-mvp-record.yaml, with the API stopped and Metro running.
+- runFlow: restart-workout-mvp.yaml
+- extendedWaitUntil:
+    visible: Открыть сохранённые данные
+    timeout: 20000
+- tapOn: Открыть сохранённые данные
+- extendedWaitUntil:
+    visible: Продолжить тренировку
+    timeout: 20000
+- tapOn: Продолжить тренировку
+- assertVisible: 'Локально: 2 подх.*'
+- scrollUntilVisible:
+    element: Раунд 1 · часть 2 из 2
+    direction: DOWN
+- assertVisible: Раунд 1 · часть 2 из 2
+- scrollUntilVisible:
+    element: Завершить тренировку
+    direction: DOWN
+- tapOn: Завершить тренировку
+- scrollUntilVisible:
+    element: Завершить с записанными подходами
+    direction: DOWN
+- tapOn: Завершить с записанными подходами
+- extendedWaitUntil:
+    visible: Ожидает отправки
+    timeout: 15000
+- assertVisible: История тренировок
