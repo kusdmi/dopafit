@@ -1,0 +1,12 @@
+{
+  "title": "Dopamine Fitness — фитнес-приложение для тренера и клиента",
+  "language": "ru",
+  "description": "Единая фитнес-экосистема с синхронизацией тренера и клиента, полной историей тренировок, аналитикой прогресса и системой мотивации в реальном времени.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
